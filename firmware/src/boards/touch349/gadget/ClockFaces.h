@@ -12,6 +12,8 @@ struct ClockFace {
   bool alarm_on;
   int second;
   String update;  // newer release tag ("v1.2.0") or empty: a small notice
+  String alarm_days;  // the shown alarm's days ("MON-FRI", "ONCE"), "ALARM" without any alarm
+  bool alarm_any;     // some alarm is on (alarm_on is only the shown one)
 };
 void ClockFaces_Draw(const ClockFace &face);
 // One line of text in a box over the bottom of the page, in the current theme's font and colors (hints, prompts).

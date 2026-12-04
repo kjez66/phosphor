@@ -91,13 +91,17 @@ static const char *const MONTHS_TITLE_TR[] = { "Ocak", "Şubat", "Mart", "Nisan"
 static const char *const MONTHS_TITLE_EN[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 static const char *monthTitle(int m) { return (settings::tr() ? MONTHS_TITLE_TR : MONTHS_TITLE_EN)[constrain(m, 1, 12) - 1]; }
 
-// Alarm
-static bool alarm_on = false;
-static int alarm_h = 7, alarm_m = 30;
+// Alarms: the list is in the settings file (settings::alarm), several alarms, each on chosen weekdays or once. The
+// clock page shows one: the next to ring, or for a while after a tap the one the taps change.
 static bool ringing = false;
 static uint32_t ring_start_ms = 0, ring_beep_ms = 0;
 static bool radio_by_alarm = false;
-static int fired_day = -1;
+static int ring_alarm = -1;                 // the alarm that is ringing, -1 for POST /cmd alarm ring
+static uint32_t alarm_checked = UINT32_MAX;  // the minute the alarms were last checked for (checkAlarms)
+static int picked_alarm = 0;                // the alarm the clock taps change while picked_ms is recent
+static uint32_t picked_ms = 0;
+#define ALARM_PICK_MS 20000
+static DateTime tick_now = { 2000, 1, 1, 0, 0, 0 };  // the time of the last Gadget_Tick, for touch handlers
 #define ALARM_MAX_MS (30 * 60 * 1000UL)
 #define ALARM_RADIO_GRACE_MS 12000
 
@@ -155,15 +159,6 @@ static uint32_t egg_done_ms = 0, egg_beep_ms = 0;
 // Radio page spectrum (display side: smoothed, with falling peaks)
 
 
-static void savePrefs()
-{
-  prefs.putBool("al_on", alarm_on);
-  prefs.putUChar("al_h", alarm_h);
-  prefs.putUChar("al_m", alarm_m);
-  prefs.putUChar("st2", Radio_Station());
-  prefs.putUChar("volume", Radio_Volume());
-}
-
 static int weekday(int y, int m, int d)
 {
   static const int t[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
@@ -220,6 +215,114 @@ static String jsonString(const String &s)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Alarm schedule
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Day of the week as the alarm day bits count it: 0 = Monday .. 6 = Sunday.
+static int alarmDay(const DateTime &now) { return (weekday(now.year, now.month, now.day) + 6) % 7; }
+
+// Minutes from now until alarm a rings next, -1 when it is off. An alarm at this very minute counts as a week (or, for
+// "once", a day) away: it has rung or is ringing.
+static int minutesUntil(const Alarm &a, const DateTime &now)
+{
+  if (!a.on) return -1;
+  int now_min = now.hour * 60 + now.minute, at = a.hour * 60 + a.minute, today = alarmDay(now);
+  for (int k = 0; k <= 7; k++) {
+    int delta = k * 1440 + at - now_min;
+    if (delta <= 0) continue;
+    if (!a.days || (a.days & (1 << ((today + k) % 7)))) return delta;
+  }
+  return -1;
+}
+
+static int nextAlarm(const DateTime &now)
+{
+  int best = -1, best_min = 0;
+  for (int i = 0; i < settings::alarmCount(); i++) {
+    int m = minutesUntil(settings::alarm(i), now);
+    if (m >= 0 && (best < 0 || m < best_min)) best = i, best_min = m;
+  }
+  return best;
+}
+
+// The alarm the clock page shows and its taps change: the ringing one, the one just tapped, the next to ring, or (all
+// off) the last one picked. -1 when there are none.
+static int shownAlarm(const DateTime &now)
+{
+  int n = settings::alarmCount();
+  if (!n) return -1;
+  if (ringing && ring_alarm >= 0 && ring_alarm < n) return ring_alarm;
+  if (picked_ms && millis() - picked_ms < ALARM_PICK_MS && picked_alarm < n) return picked_alarm;
+  int next = nextAlarm(now);
+  return next >= 0 ? next : constrain(picked_alarm, 0, n - 1);
+}
+
+// The days of an alarm in a few letters, for the clock: MON-FRI, SAT-SUN, DAILY, ONCE, TUE, or M-W-F--.
+static String alarmDaysLabel(uint8_t days)
+{
+  static const char *const EN[] = { "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN" };
+  static const char *const TR[] = { "PZT", "SAL", "ÇAR", "PER", "CUM", "CMT", "PAZ" };
+  static const char *const LETTERS_EN[] = { "M", "T", "W", "T", "F", "S", "S" };
+  static const char *const LETTERS_TR[] = { "P", "S", "Ç", "P", "C", "C", "P" };
+  bool tr = settings::tr();
+  days &= settings::DAYS_ALL;
+  if (!days) return L("ONCE", "BİR KEZ");
+  if (days == settings::DAYS_ALL) return L("DAILY", "HER GÜN");
+  if (days == settings::DAYS_WEEKDAYS) return L("MON-FRI", "PZT-CUM");
+  if (days == settings::DAYS_WEEKEND) return L("SAT-SUN", "CMT-PAZ");
+  for (int d = 0; d < 7; d++)
+    if (days == (1 << d)) return (tr ? TR : EN)[d];
+  String s;
+  for (int d = 0; d < 7; d++) s += (days & (1 << d)) ? (tr ? LETTERS_TR : LETTERS_EN)[d] : "-";
+  return s;
+}
+
+// Changes the shown alarm (creating the first one if there is none), keeps it picked for the next taps, and beeps.
+static void editShownAlarm(const DateTime &now, void (*edit)(Alarm &))
+{
+  int i = shownAlarm(now);
+  Alarm a;
+  if (i < 0) {
+    i = 0;
+    a.days = settings::DAYS_ALL;
+  } else {
+    a = settings::alarm(i);
+  }
+  edit(a);
+  if (!settings::setAlarm(i, a)) Serial.println("alarm: could not write the settings file");
+  picked_alarm = i;
+  picked_ms = millis();
+  Radio_Beep(a.on ? 1046 : 523, 60);
+  state.dirty = true;
+}
+
+static bool anyAlarmOn()
+{
+  for (int i = 0; i < settings::alarmCount(); i++)
+    if (settings::alarm(i).on) return true;
+  return false;
+}
+
+// What the clock page shows of the alarms.
+struct AlarmView {
+  String time, days;  // "07:30" and "MON-FRI" ("--:--" and "ALARM" without any alarm)
+  bool on, lit, any_on;
+};
+
+static AlarmView alarmView(const DateTime &now)
+{
+  AlarmView v;
+  int i = shownAlarm(now);
+  const Alarm &a = settings::alarm(i);
+  v.time = i < 0 ? String("--:--") : two(a.hour) + ":" + two(a.minute);
+  v.days = i < 0 ? String("ALARM") : alarmDaysLabel(a.days);
+  v.on = a.on || (ringing && i == ring_alarm);  // a "once" alarm switched itself off when it started ringing
+  v.lit = v.on && (!ringing || blinkOn(300));
+  v.any_on = v.on || anyAlarmOn();
+  return v;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Alarm and timer logic
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -231,6 +334,7 @@ static void stopAlarm()
     Radio_SetVolume(prefs.getUChar("volume", 30));
   }
   radio_by_alarm = false;
+  ring_alarm = -1;
   state.dirty = true;
 }
 
@@ -247,6 +351,94 @@ static void startAlarm()
     radio_by_alarm = true;
     Radio_Play(Radio_Station());
     Radio_RampVolume(60000);
+  }
+}
+
+// "HH:MM" into a; false when it does not read.
+static bool parseAlarmTime(const String &hm, Alarm &a)
+{
+  int colon = hm.indexOf(':');
+  if (colon <= 0 || !isDigit(hm[0]) || !isDigit(hm[colon + 1])) return false;
+  int h = hm.toInt(), m = hm.substring(colon + 1).toInt();
+  if (h > 23 || m > 59) return false;
+  a.hour = h;
+  a.minute = m;
+  return true;
+}
+
+// POST /cmd name=alarm: "ring" | "stop" | "add HH:MM [days]" | "[N ]on" | "[N ]off" | "[N ]HH:MM" (switches it on) |
+// "[N ]days 12345" | "N delete". N is the alarm's place in the list from 0 (default 0, created if there is none); days
+// as in the settings file (1 = Monday .. 7 = Sunday, once, daily, weekdays, weekend).
+static void alarmCommand(String arg)
+{
+  arg.trim();
+  if (arg == "ring") {
+    ring_alarm = -1;
+    startAlarm();
+    return;
+  }
+  if (arg == "stop") {
+    stopAlarm();
+    return;
+  }
+  int n = settings::alarmCount();
+  Alarm a;
+  a.on = true;
+  a.days = settings::DAYS_ALL;
+  if (arg.startsWith("add ")) {
+    String rest = arg.substring(4);
+    rest.trim();
+    int sp = rest.indexOf(' ');
+    if (n >= settings::MAX_ALARMS || !parseAlarmTime(sp < 0 ? rest : rest.substring(0, sp), a)) return;
+    if (sp > 0 && !settings::parseDays(rest.substring(sp + 1), a.days)) return;
+    settings::setAlarm(n, a);
+    return;
+  }
+  int i = 0, sp = arg.indexOf(' ');
+  if (sp > 0 && isDigit(arg[0]) && arg.substring(0, sp).indexOf(':') < 0) {
+    i = arg.toInt();
+    arg = arg.substring(sp + 1);
+    arg.trim();
+  }
+  if (i < 0 || i > n || i >= settings::MAX_ALARMS) return;
+  if (arg == "delete") {
+    if (i == n) return;
+    Alarm list[settings::MAX_ALARMS];
+    int k = 0;
+    for (int j = 0; j < n; j++)
+      if (j != i) list[k++] = settings::alarm(j);
+    settings::setAlarms(list, k);
+    picked_ms = 0;
+    return;
+  }
+  if (i < n) a = settings::alarm(i);
+  if (arg == "on" || arg == "off") a.on = arg == "on";
+  else if (arg.startsWith("days ")) {
+    if (!settings::parseDays(arg.substring(5), a.days)) return;
+  } else if (parseAlarmTime(arg, a)) a.on = true;
+  else return;
+  settings::setAlarm(i, a);
+}
+
+// Once per minute of the clock: rings for the alarms set to it (on today's weekday, or once). A "once" alarm switches
+// itself off as it rings. Two alarms at the same minute ring once.
+static void checkAlarms(const DateTime &now)
+{
+  uint32_t key = ((uint32_t)now.year * 400 + now.month * 32 + now.day) * 1440 + now.hour * 60 + now.minute;
+  if (key == alarm_checked) return;
+  alarm_checked = key;
+  int today = 1 << alarmDay(now);
+  for (int i = 0; i < settings::alarmCount(); i++) {
+    Alarm a = settings::alarm(i);
+    if (!a.on || a.hour != now.hour || a.minute != now.minute || (a.days && !(a.days & today))) continue;
+    if (!a.days) {
+      a.on = false;
+      if (!settings::setAlarm(i, a)) Serial.println("alarm: could not write the settings file");
+    }
+    if (!ringing) {
+      ring_alarm = i;
+      startAlarm();
+    }
   }
 }
 
@@ -393,14 +585,15 @@ static void drawClock(const DateTime &now)
     if (theme::current() == theme::C64 || !RetroWorld_Draw()) clear();
     int wd = weekday(now.year, now.month, now.day);
     String date = String(now.day) + " " + monthName(now.month);
+    AlarmView al = alarmView(now);
     ClockFace face = { hhmm(now), String(weekdayName(wd)) + " " + date,
                        String(weekdayName(wd, true)) + " " + String(now.day) + " " + monthTitle(now.month),
-                       ringing ? String(L("WAKE UP!", "UYAN!")) : two(alarm_h) + ":" + two(alarm_m),
-                       alarm_on && (!ringing || blinkOn(300)), ringing, now.second % 2 == 0, state.batt_pct, state.charging,
+                       ringing ? String(L("WAKE UP!", "UYAN!")) : al.time,
+                       al.lit, ringing, now.second % 2 == 0, state.batt_pct, state.charging,
                        String(weekdayName(wd, true)), String(weekdayName(wd)), date,
                        settings::h24() ? "24H" : now.hour < 12 ? "AM" : "PM",
-                       two(alarm_h) + ":" + two(alarm_m), alarm_on, now.second,
-                       UpdateCheck_Newer() };
+                       al.time, al.on, now.second,
+                       UpdateCheck_Newer(), al.days, al.any_on };
     ClockFaces_Draw(face);
     return;
   }
@@ -409,8 +602,9 @@ static void drawClock(const DateTime &now)
   // VFD draws ghost 8s, so the digits fill their cells; the machines show only the lit ones, which leaves a gap on the left
   seg(hm.c_str(), theme::current() == theme::VFD ? 20 : 10, 24, 78, 124, 12, 12, { LIT, HALO, GHOST });
   drawSecondDot(now.second);
-  bool alarm_lit = alarm_on && (!ringing || blinkOn(300));
-  text("AL", 412, 26, 2, alarm_on ? HOT_INK : GHOST_INK);
+  AlarmView al = alarmView(now);
+  bool alarm_lit = al.lit;
+  text("AL", 412, 26, 2, al.any_on ? HOT_INK : GHOST_INK);
   if (settings::h24()) text("24H", 412, 48, 2, GHOST_INK);
   else text(now.hour < 12 ? "AM" : "PM", 412, 48, 2, DIM_INK);
   text(weekdayName(weekday(now.year, now.month, now.day)), 492, 26, 3, 2, LIT_INK);
@@ -431,9 +625,8 @@ static void drawClock(const DateTime &now)
     sprite(ARROW, 5, 412, 88, 2, HOT);
     text(L("NEW", "YENİ"), 428, 88, 2, DIM_INK);
   }
-  text(ringing ? L("WAKE UP!", "UYAN!") : "ALARM", 512, 96, 2, alarm_lit ? HOT_INK : GHOST_INK);
-  String at = two(alarm_h) + ":" + two(alarm_m);
-  seg(at.c_str(), 492, 120, 24, 40, 5, 5, alarm_on ? HOT_INK : Ink{ DIM });
+  text(ringing ? L("WAKE UP!", "UYAN!") : al.days.c_str(), 512, 96, 2, alarm_lit ? HOT_INK : GHOST_INK);
+  seg(al.time.c_str(), 492, 120, 24, 40, 5, 5, al.on ? HOT_INK : Ink{ DIM });
   drawBatteryBadge(now);
 }
 
@@ -963,9 +1156,18 @@ void Gadget_Begin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool))
   int old_theme = prefs.isKey("theme") ? prefs.getUChar("theme", 2) : -1;  // pre-1.1 scene colors, migrated once
   theme::begin(old_theme);
   if (old_theme >= 0) prefs.remove("theme");
-  alarm_on = prefs.getBool("al_on", false);
-  alarm_h = prefs.getUChar("al_h", 7);
-  alarm_m = prefs.getUChar("al_m", 30);
+  if (prefs.isKey("al_h")) {  // the single daily alarm of v2.0 and before: becomes the alarm list, once
+    Alarm a;
+    a.on = prefs.getBool("al_on", false);
+    a.hour = prefs.getUChar("al_h", 7) % 24;
+    a.minute = prefs.getUChar("al_m", 30) % 60;
+    a.days = settings::DAYS_ALL;
+    if (settings::setAlarms(&a, 1)) {
+      prefs.remove("al_on");
+      prefs.remove("al_h");
+      prefs.remove("al_m");
+    }
+  }
   egg_set_s = constrain(prefs.getUShort("egg", 600), 0, 99 * 60);
   Radio_Begin(bus, amp);
   Radio_SetVolume(prefs.getUChar("volume", 30));
@@ -1097,11 +1299,8 @@ void Gadget_Tick(const DateTime &now)
   dimTick(now);
   SettingsUi_Tick();
   autoPage();
-  int day = now.year * 400 + now.month * 32 + now.day;
-  if (alarm_on && !ringing && now.hour == alarm_h && now.minute == alarm_m && fired_day != day) {
-    fired_day = day;
-    startAlarm();
-  }
+  tick_now = now;
+  checkAlarms(now);
   if (ringing) {
     uint32_t t = millis() - ring_start_ms;
     if (t > ALARM_MAX_MS) {
@@ -1227,22 +1426,23 @@ static void changeVolume(int delta)
   state.dirty = true;
 }
 
+// Bell: the shown alarm on/off. Its days (the label right of the bell): show the next alarm of the list. Hours: +1,
+// minutes: +5 (switching it on). The days themselves are set on the web settings page.
 static void tapClock(int x, int y)
 {
   if (x < 480) return;
-  if (y >= 88 && y < 116) {
-    alarm_on = !alarm_on;
+  if (y >= 88 && y < 116 && x >= 528 && settings::alarmCount() > 1) {
+    picked_alarm = (shownAlarm(tick_now) + 1) % settings::alarmCount();
+    picked_ms = millis();
+    Radio_Beep(880, 40);
+    state.dirty = true;
+  } else if (y >= 88 && y < 116) {
+    editShownAlarm(tick_now, [](Alarm &a) { a.on = !a.on; });
   } else if (y >= 116 && x < 553) {
-    alarm_h = (alarm_h + 1) % 24;
-    alarm_on = true;
+    editShownAlarm(tick_now, [](Alarm &a) { a.hour = (a.hour + 1) % 24, a.on = true; });
   } else if (y >= 116) {
-    alarm_m = (alarm_m + 5) % 60;
-    alarm_on = true;
-  } else {
-    return;
+    editShownAlarm(tick_now, [](Alarm &a) { a.minute = (a.minute + 5) % 60, a.on = true; });
   }
-  savePrefs();
-  Radio_Beep(alarm_on ? 1046 : 523, 60);
 }
 
 static void tapRadio(int x, int y)
@@ -1337,9 +1537,7 @@ void Gadget_Gesture(Gesture g, int x, int y)
       return;
     case Gesture::LongPress:
       if (state.mode == Mode::Clock) {
-        alarm_on = !alarm_on;
-        savePrefs();
-        Radio_Beep(alarm_on ? 1046 : 523, 60);
+        editShownAlarm(tick_now, [](Alarm &a) { a.on = !a.on; });
       } else if (state.mode == Mode::Timer) {
         timerReset();
       } else if (state.mode == Mode::Study) {
@@ -1443,18 +1641,7 @@ String Gadget_Command(const String &name, const String &arg)
       volume_shown_ms = millis();
     }
   } else if (name == "alarm") {
-    if (arg == "on" || arg == "off") {
-      alarm_on = arg == "on";
-    } else if (arg.indexOf(':') > 0) {
-      alarm_h = constrain(arg.toInt(), 0, 23);
-      alarm_m = constrain(arg.substring(arg.indexOf(':') + 1).toInt(), 0, 59);
-      alarm_on = true;
-    } else if (arg == "ring") {
-      startAlarm();
-    } else if (arg == "stop") {
-      stopAlarm();
-    }
-    savePrefs();
+    alarmCommand(arg);
   } else if (name == "timer") {
     if (arg == "start") {
       timerStartPause();
@@ -1498,12 +1685,23 @@ String Gadget_Command(const String &name, const String &arg)
   static const char *const RS[] = { "off", "connecting", "playing", "failed" };
   float ax, ay, az;
   Motion_Raw(ax, ay, az);
+  // "alarm" / "alarm_on": the next alarm to ring (as the clock shows it), as before there were several; "alarms": all.
+  const Alarm &shown = settings::alarm(shownAlarm(tick_now));
   char nums[200];
   snprintf(nums, sizeof(nums),
            "\"volume\":%d,\"alarm\":\"%02d:%02d\",\"alarm_on\":%s,\"ringing\":%s,\"timer\":\"%s\",\"timer_state\":%d,"
            "\"accel\":[%.2f,%.2f,%.2f],",
-           Radio_Volume(), alarm_h, alarm_m, alarm_on ? "true" : "false", ringing ? "true" : "false",
+           Radio_Volume(), shown.hour, shown.minute, shown.on ? "true" : "false", ringing ? "true" : "false",
            mss((eggLeftMs() + 999) / 1000).c_str(), (int)phase, ax, ay, az);
+  String alarms = "\"alarms\":[";
+  for (int i = 0; i < settings::alarmCount(); i++) {
+    const Alarm &a = settings::alarm(i);
+    char one[64];
+    snprintf(one, sizeof(one), "%s{\"on\":%s,\"time\":\"%02d:%02d\",\"days\":\"%s\"}", i ? "," : "",
+             a.on ? "true" : "false", a.hour, a.minute, settings::daysText(a.days).c_str());
+    alarms += one;
+  }
+  alarms += "],";
   // Built as a String: the station name and the stream title come from outside and may be long or hold any character.
   String json;
   json.reserve(640);
@@ -1521,6 +1719,7 @@ String Gadget_Command(const String &name, const String &arg)
   json += jsonString(Radio_Title());
   json += ",";
   json += nums;
+  json += alarms;
   json += RadioFace_Status();
   json += "}";
   return json;

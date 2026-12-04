@@ -66,6 +66,17 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
 #status { flex: 1; color: var(--dim); font-size: 13px; }
 #status.ok { color: var(--lit); } #status.err { color: var(--hot); }
 .tools { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.alarm { border: 1px solid var(--line); border-radius: var(--r); padding: 12px; margin-bottom: 10px; }
+.alarm.off { opacity: .6; }
+.alarm-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.alarm-head input[type=time] { width: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 8px 10px; color-scheme: dark; }
+.alarm-head .when { flex: 1; color: var(--dim); font-size: 13px; min-width: 120px; }
+.alarm-head input[type=checkbox] { accent-color: var(--lit); width: 22px; height: 22px; margin: 0; }
+.days { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.days button { padding: 6px 0; width: 46px; }
+.days button.on { background: var(--lit); color: #04201c; border-color: var(--lit); font-weight: 600; }
+.presets { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.presets button { padding: 4px 10px; font-size: 13px; color: var(--dim); }
 </style>
 </head>
 <body>
@@ -81,6 +92,13 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
       <button class="shrink" id="city-go">Search</button>
     </div>
     <ul class="results" id="city-res"></ul>
+  </section>
+
+  <section>
+    <h2 id="t-alarms">Alarms</h2>
+    <p class="hint" id="t-alarms-hint" style="margin:0 0 12px">Each alarm rings on the days you pick, with the radio. With no day picked it rings once, then switches itself off. Up to 8.</p>
+    <div id="alarms"></div>
+    <button id="add-alarm">+ Alarm</button>
   </section>
 
   <section>
@@ -149,10 +167,11 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
 
 <script>
 const $ = s => document.querySelector(s);
-let S = { city: '', lat: 0, lon: 0, lang: 'en', h24: '1', unit: 'c', night: '0', hide: '', focus: 25, short: 5, long: 15, groups: [], stations: [] };
+let S = { city: '', lat: 0, lon: 0, lang: 'en', h24: '1', unit: 'c', night: '0', hide: '', focus: 25, short: 5, long: 15, groups: [], stations: [], alarms: [] };
 
 const TR = {
   't-title': 'Ayarlar', 't-sub': 'Kaydet’e basınca cihazda hemen geçerli olur.', 't-loc': 'Konum', 't-now': 'Hava ve saat:',
+  't-alarms': 'Alarmlar', 't-alarms-hint': 'Her alarm seçtiğin günlerde radyoyla çalar. Gün seçilmezse bir kez çalar, sonra kendini kapatır. En çok 8.',
   't-disp': 'Ekran', 't-lang': 'Dil', 't-clock': 'Saat', 't-unit': 'Sıcaklık', 't-night': 'Gece kısma (ekran %15)', 't-pages': 'Sayfalar', 't-pages-hint': 'Cihazda kaydırarak gezdiğin sayfalar. İstemediklerinin işaretini kaldır; saat ve bu ayar sayfası hep kalır.', 't-pomo': 'Odak sayacı (dakika)', 't-focus': 'Odak',
   't-short': 'Kısa mola', 't-long': 'Uzun mola', 't-radio': 'Radyo',
   't-radio-hint': 'Her grup radyo ekranında bir buton (en çok 7). Aynı butona tekrar dokununca gruptaki sonraki istasyona geçer.',
@@ -163,10 +182,14 @@ document.querySelectorAll('[id^="t-"]').forEach(e => EN[e.id] = e.textContent);
 const W = {
   en: { search: 'Search', city: 'Search a city', st: 'Station name, genre or country', save: 'Save', saved: 'Saved. The device is updated.',
         add: 'Add', test: '▶ Test', group: '+ Group', del: 'Delete', none: 'No stations yet', found0: 'Nothing found', testing: 'Playing on the device…',
-        exp: 'Export list', imp: 'Import list', modeS: 'Search', modeU: 'Stream URL', loading: 'Searching…', unsaved: 'Not saved yet', try: 'test first' },
+        exp: 'Export list', imp: 'Import list', modeS: 'Search', modeU: 'Stream URL', loading: 'Searching…', unsaved: 'Not saved yet', try: 'test first',
+        alarm: '+ Alarm', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], once: 'Once', daily: 'Every day',
+        weekdays: 'Mon–Fri', weekend: 'Sat–Sun' },
   tr: { search: 'Ara', city: 'Şehir ara', st: 'İstasyon adı, tür ya da ülke', save: 'Kaydet', saved: 'Kaydedildi. Cihaz güncellendi.',
         add: 'Ekle', test: '▶ Dene', group: '+ Grup', del: 'Sil', none: 'Henüz istasyon yok', found0: 'Bulunamadı', testing: 'Cihazda çalıyor…',
-        exp: 'Listeyi dışa aktar', imp: 'Listeyi içe aktar', modeS: 'Ara', modeU: 'Yayın adresi', loading: 'Aranıyor…', unsaved: 'Henüz kaydedilmedi', try: 'önce dene' }
+        exp: 'Listeyi dışa aktar', imp: 'Listeyi içe aktar', modeS: 'Ara', modeU: 'Yayın adresi', loading: 'Aranıyor…', unsaved: 'Henüz kaydedilmedi', try: 'önce dene',
+        alarm: '+ Alarm', days: ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'], once: 'Bir kez', daily: 'Her gün',
+        weekdays: 'Hafta içi', weekend: 'Hafta sonu' }
 };
 const w = k => W[S.lang][k];
 
@@ -177,14 +200,53 @@ function parse(text) {
     const k = line.slice(0, i), v = line.slice(i + 1);
     if (k === 'group') { const [key, name] = v.split('|'); s.groups.push({ key, name: name || key }); }
     else if (k === 'station') { const p = v.split('|'); s.stations.push({ g: +p[0], name: p[1], url: p.slice(2).join('|') }); }
+    else if (k === 'alarm') {  // on|HH:MM|days, days = ISO weekday digits (1 = Monday) or "once"; "alarm=" alone = none
+      s.alarms = s.alarms || [];
+      if (!v.trim()) continue;
+      const p = v.split('|');
+      s.alarms.push({ on: p[0] === '1', time: p[1] || '07:30', days: (p[2] || '').replace(/[^1-7]/g, '') });
+    }
     else s[k] = v;
   }
   return s;
+}
+const ALL_DAYS = '1234567';
+function daysOf(d) {  // a summary for the alarm row
+  if (!d) return w('once');
+  if (d === ALL_DAYS) return w('daily');
+  if (d === '12345') return w('weekdays');
+  if (d === '67') return w('weekend');
+  return [...d].map(c => w('days')[c - 1]).join(', ');
+}
+function renderAlarms() {
+  const box = $('#alarms'); box.innerHTML = '';
+  S.alarms.forEach((a, i) => {
+    const el = document.createElement('div'); el.className = 'alarm' + (a.on ? '' : ' off');
+    el.innerHTML = `<div class="alarm-head"><input type="checkbox" ${a.on ? 'checked' : ''} title="On">
+      <input type="time" value="${esc(a.time)}" required><span class="when">${esc(daysOf(a.days))}</span>
+      <button class="icon warn" data-a="del">✕</button></div>
+      <div class="days">${w('days').map((n, d) => `<button data-d="${d + 1}" class="${a.days.includes(d + 1) ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <div class="presets"><button data-p="12345">${w('weekdays')}</button><button data-p="67">${w('weekend')}</button><button data-p="${ALL_DAYS}">${w('daily')}</button><button data-p="">${w('once')}</button></div>`;
+    const [on, time] = el.querySelectorAll('input');
+    on.onchange = () => { a.on = on.checked; renderAlarms(); dirty(); };
+    time.onchange = () => { if (time.value) { a.time = time.value; a.on = true; renderAlarms(); dirty(); } };
+    el.querySelector('[data-a=del]').onclick = () => { S.alarms.splice(i, 1); renderAlarms(); dirty(); };
+    el.querySelectorAll('[data-d]').forEach(b => b.onclick = () => {
+      const set = new Set(a.days); set.has(b.dataset.d) ? set.delete(b.dataset.d) : set.add(b.dataset.d);
+      a.days = [...ALL_DAYS].filter(c => set.has(c)).join(''); renderAlarms(); dirty();
+    });
+    el.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { a.days = b.dataset.p; renderAlarms(); dirty(); });
+    box.appendChild(el);
+  });
+  $('#add-alarm').textContent = w('alarm');
+  $('#add-alarm').disabled = S.alarms.length >= 8;
 }
 function serialize() {
   let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nhide=${S.hide || ''}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\n`;
   S.groups.forEach(g => t += `group=${g.key}|${g.name}\n`);
   S.stations.forEach(s => t += `station=${s.g}|${s.name}|${s.url}\n`);
+  if (!S.alarms.length) t += 'alarm=\n';
+  S.alarms.forEach(a => t += `alarm=${a.on ? 1 : 0}|${a.time}|${a.days || 'once'}\n`);
   return t;
 }
 function status(msg, cls) { const e = $('#status'); e.textContent = msg; e.className = cls || ''; }
@@ -215,6 +277,7 @@ function render() {
   seg('night', String(S.night || '0'), v => { S.night = v; render(); dirty(); });
   renderPages();
   texts();
+  renderAlarms();
   const box = $('#groups'); box.innerHTML = '';
   S.groups.forEach((g, gi) => {
     const el = document.createElement('div'); el.className = 'group';
@@ -347,7 +410,8 @@ $('#st-add').onclick = () => {
   const u = $('#st-url').value.trim(); if (!/^https?:\/\//.test(u)) { status('URL: http://…', 'err'); return; }
   addStation($('#st-name').value, u); $('#st-url').value = ''; $('#st-name').value = '';
 };
-$('#add-group').onclick = () => { if (S.groups.length < 7) { S.groups.push({ key: 'NEW', name: 'New' }); render(); dirty(); } };
+$('#add-alarm').onclick = () => { if (S.alarms.length < 8) { S.alarms.push({ on: true, time: '07:00', days: '12345' }); renderAlarms(); dirty(); } };
+$('#add-group').onclick =() => { if (S.groups.length < 7) { S.groups.push({ key: 'NEW', name: 'New' }); render(); dirty(); } };
 ['focus', 'short', 'long'].forEach(id => $('#' + id).oninput = dirty);
 
 $('#export').onclick = () => {

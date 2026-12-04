@@ -15,6 +15,9 @@
 //   hide=radio,snow         pages left out of the swipe ring (clock and settings cannot be hidden)
 //   group=80S|80s           radio button label (up to 6 letters) | full genre name; order = button order
 //   station=0|Heart 80s|http://...   group index | name | stream URL (MP3 or AAC over HTTP/HTTPS)
+//   alarm=1|07:30|12345     on (1|0) | time | days: ISO weekdays 1 = Monday .. 7 = Sunday, or "once" (rings the next
+//                           time, then switches itself off). Up to 8 lines; one empty "alarm=" line means no alarms.
+//                           Also "daily", "weekdays", "weekend". A body without any alarm line leaves them as they are.
 
 #include <Arduino.h>
 
@@ -29,10 +32,18 @@ struct RadioStation {
   String url;
 };
 
+struct Alarm {
+  bool on = false;
+  uint8_t hour = 7, minute = 30;
+  uint8_t days = 0;  // bit 0 = Monday .. bit 6 = Sunday; 0 = once
+};
+
 namespace settings {
 
 constexpr int MAX_GROUPS = 7;
 constexpr int MAX_STATIONS = 60;
+constexpr int MAX_ALARMS = 8;
+constexpr uint8_t DAYS_ALL = 0x7f, DAYS_WEEKDAYS = 0x1f, DAYS_WEEKEND = 0x60;
 
 void begin();                                // mount the file system, load the file or the defaults
 String text();                               // all settings in the file format
@@ -61,6 +72,15 @@ int groupCount();
 const RadioGroup &group(int i);
 int stationCount();
 const RadioStation &station(int i);
+
+// Alarms. Changes made on the device (setAlarm, setAlarms) take effect at once and are written to the file; a write
+// that fails leaves them in effect until the next restart and returns false. They do not count as a new version.
+int alarmCount();
+const Alarm &alarm(int i);
+bool setAlarm(int i, const Alarm &a);  // i == alarmCount() appends one (up to MAX_ALARMS)
+bool setAlarms(const Alarm *list, int n);
+String daysText(uint8_t days);                 // the file format: "12345", "once"
+bool parseDays(String s, uint8_t &days);       // "12345", "once", "daily", "weekdays", "weekend"
 
 // UTC offset reported by the weather service for the chosen city; sets the clock's time zone.
 void setUtcOffset(int seconds);

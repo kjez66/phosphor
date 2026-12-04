@@ -28,6 +28,8 @@ struct Values {
   int n_groups = 0;
   RadioStation stations[MAX_STATIONS];
   int n_stations = 0;
+  Alarm alarms[MAX_ALARMS];
+  int n_alarms = 0;
 };
 
 static Values cur;
@@ -36,9 +38,14 @@ static uint32_t ver = 1;
 static volatile int pending_off = 0x7fffffff;
 static int applied_off = 0x7fffffff;
 
-// The radio lists of a fresh install; v must be freshly constructed (the other fields keep their initializers).
+// The radio lists and the alarm of a fresh install; v must be freshly constructed (the other fields keep their
+// initializers). A file from before multiple alarms has no alarm lines and keeps this one; the old single alarm in NVS
+// is carried over by the gadget (Gadget_Begin).
 static void defaultLists(Values &v)
 {
+  v.alarms[0] = Alarm();
+  v.alarms[0].days = DAYS_WEEKDAYS;
+  v.n_alarms = 1;
   v.n_groups = DEFAULT_GROUP_COUNT;
   for (int i = 0; i < v.n_groups; i++) v.groups[i] = { DEFAULT_GROUPS[i].key, DEFAULT_GROUPS[i].name };
   v.n_stations = min(DEFAULT_STATION_COUNT, MAX_STATIONS);
@@ -74,13 +81,72 @@ static String serialize(const Values &v)
   for (int i = 0; i < v.n_groups; i++) out += "group=" + v.groups[i].key + "|" + v.groups[i].name + "\n";
   for (int i = 0; i < v.n_stations; i++)
     out += "station=" + String(v.stations[i].group) + "|" + v.stations[i].name + "|" + v.stations[i].url + "\n";
+  if (!v.n_alarms) out += "alarm=\n";  // written, so that "no alarms" is not read as "file from before alarms"
+  for (int i = 0; i < v.n_alarms; i++) {
+    char hm[8];
+    snprintf(hm, sizeof(hm), "%02d:%02d", v.alarms[i].hour, v.alarms[i].minute);
+    out += String("alarm=") + (v.alarms[i].on ? "1" : "0") + "|" + hm + "|" + daysText(v.alarms[i].days) + "\n";
+  }
   return out;
 }
 
-// Parses the file format into v. Unknown keys are skipped; groups and stations replace the lists when present.
+String daysText(uint8_t days)
+{
+  days &= DAYS_ALL;
+  if (!days) return "once";
+  String s;
+  for (int d = 0; d < 7; d++)
+    if (days & (1 << d)) s += (char)('1' + d);
+  return s;
+}
+
+bool parseDays(String s, uint8_t &days)
+{
+  s.trim();
+  s.toLowerCase();
+  if (s == "" || s == "once") days = 0;
+  else if (s == "daily") days = DAYS_ALL;
+  else if (s == "weekdays") days = DAYS_WEEKDAYS;
+  else if (s == "weekend") days = DAYS_WEEKEND;
+  else {
+    days = 0;
+    for (size_t i = 0; i < s.length(); i++) {
+      char c = s[i];
+      if (c >= '1' && c <= '7') days |= 1 << (c - '1');
+      else if (c != ',' && c != ' ') return false;
+    }
+  }
+  return true;
+}
+
+// "on|HH:MM|days" into a; false with err set when it does not read.
+static bool parseAlarm(const String &val, Alarm &a, String &err)
+{
+  int b1 = val.indexOf('|'), b2 = b1 < 0 ? -1 : val.indexOf('|', b1 + 1);
+  if (b1 < 0) { err = "alarm line needs on|HH:MM|days"; return false; }
+  String on = val.substring(0, b1), hm = b2 < 0 ? val.substring(b1 + 1) : val.substring(b1 + 1, b2);
+  on.trim();
+  hm.trim();
+  int colon = hm.indexOf(':');
+  int h = colon > 0 ? hm.substring(0, colon).toInt() : -1, m = colon > 0 ? hm.substring(colon + 1).toInt() : -1;
+  if (colon <= 0 || h < 0 || h > 23 || m < 0 || m > 59 || !isDigit(hm[0]) || !isDigit(hm[colon + 1])) {
+    err = "alarm time must be HH:MM";
+    return false;
+  }
+  if (!parseDays(b2 < 0 ? String() : val.substring(b2 + 1), a.days)) {
+    err = "alarm days: digits 1 (Monday) to 7 (Sunday), or once";
+    return false;
+  }
+  a.on = on == "1" || on.equalsIgnoreCase("on");
+  a.hour = h;
+  a.minute = m;
+  return true;
+}
+
+// Parses the file format into v. Unknown keys are skipped; groups, stations and alarms replace the lists when present.
 static bool parse(const String &body, Values &v, String &err)
 {
-  bool any_group = false, any_station = false;
+  bool any_group = false, any_station = false, any_alarm = false;
   int start = 0;
   while (start < (int)body.length()) {
     int end = body.indexOf('\n', start);
@@ -123,6 +189,14 @@ static bool parse(const String &body, Values &v, String &err)
       String name = clean(val.substring(b1 + 1, b2), 16), url = clean(val.substring(b2 + 1), 240);
       if (!url.startsWith("http://") && !url.startsWith("https://")) { err = "station URL must start with http"; return false; }
       v.stations[v.n_stations++] = { (uint8_t)max(g, 0), name.length() ? name : String("STATION"), url };
+    } else if (k == "alarm") {
+      if (!any_alarm) v.n_alarms = 0, any_alarm = true;
+      val.trim();
+      if (!val.length()) continue;  // "alarm=": no alarms
+      if (v.n_alarms >= MAX_ALARMS) { err = "at most 8 alarms"; return false; }
+      Alarm a;
+      if (!parseAlarm(val, a, err)) return false;
+      v.alarms[v.n_alarms++] = a;
     }
   }
   if (!(v.lat >= -90 && v.lat <= 90 && v.lon >= -180 && v.lon <= 180)) {  // written so that NaN fails too
@@ -295,6 +369,29 @@ int groupCount() { return cur.n_groups; }
 const RadioGroup &group(int i) { return cur.groups[constrain(i, 0, cur.n_groups - 1)]; }
 int stationCount() { return cur.n_stations; }
 const RadioStation &station(int i) { return cur.stations[constrain(i, 0, cur.n_stations - 1)]; }
+
+int alarmCount() { return cur.n_alarms; }
+const Alarm &alarm(int i)
+{
+  static const Alarm none;
+  return i >= 0 && i < cur.n_alarms ? cur.alarms[i] : none;
+}
+bool setAlarm(int i, const Alarm &a)
+{
+  if (i < 0 || i > cur.n_alarms || i >= MAX_ALARMS) return false;
+  cur.alarms[i] = a;
+  cur.alarms[i].hour %= 24;
+  cur.alarms[i].minute %= 60;
+  cur.alarms[i].days &= DAYS_ALL;
+  if (i == cur.n_alarms) cur.n_alarms++;
+  return save(cur);
+}
+bool setAlarms(const Alarm *list, int n)
+{
+  cur.n_alarms = constrain(n, 0, MAX_ALARMS);
+  for (int i = 0; i < cur.n_alarms; i++) cur.alarms[i] = list[i];
+  return save(cur);
+}
 
 void setUtcOffset(int seconds) { pending_off = seconds; }
 
