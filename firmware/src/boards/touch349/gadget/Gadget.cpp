@@ -1289,6 +1289,55 @@ static void sleepTick(const DateTime &now)
   }
 }
 
+// Flip to silence (settings "flip"): laid face down and still for FLIP_DOWN_MS, the ringing alarm and the radio stop
+// and the screen goes dark; turned up again for FLIP_UP_MS, a screen it darkened comes back (the radio stays off).
+// Face down is the only way the board rests with gravity out of the glass: standing on the desk it reads z = -0.6,
+// lying on its back -1, face down +1.
+#define FLIP_DOWN_MS 1200
+#define FLIP_UP_MS 600
+#define FLIP_Z 0.85f      // share of gravity out of the glass that counts as face down
+#define FLIP_STILL 0.3f   // Motion_Shake() below this: put down, not being carried
+static bool flipped = false;    // the board lies face down (and has acted on it)
+static bool flip_dark = false;  // the flip turned the screen off
+static uint32_t flip_since_ms = 0;
+
+static bool faceDown()
+{
+  float gx, gy, gz;
+  Motion_Gravity(gx, gy, gz);
+  float m = sqrtf(gx * gx + gy * gy + gz * gz);
+  return m > 0.5f && gz / m > FLIP_Z;
+}
+
+static void flipTick()
+{
+  if (!Motion_Ok() || !settings::flipSilence()) {
+    flipped = flip_dark = false;
+    flip_since_ms = 0;
+    return;
+  }
+  bool down = faceDown() && Motion_Shake() < FLIP_STILL;
+  if (down == flipped) {  // nothing changing
+    flip_since_ms = 0;
+    return;
+  }
+  if (!flip_since_ms) flip_since_ms = millis();
+  if (millis() - flip_since_ms < (down ? FLIP_DOWN_MS : FLIP_UP_MS)) return;
+  flip_since_ms = 0;
+  flipped = down;
+  if (down) {
+    Serial.println("flip: face down, silence");
+    if (ringing) stopAlarm();
+    if (Radio_On()) Radio_Stop();
+    flip_dark = board().displayOn() == 1;
+    if (flip_dark) board().setDisplayOn(false);
+  } else {
+    Serial.println("flip: face up");
+    if (flip_dark && board().displayOn() == 0) board().setDisplayOn(true);
+    flip_dark = false;
+  }
+}
+
 static void applyDim()
 {
   board().setDim(lowbatt_dim ? LOW_BATT_DIM_PCT : night_in ? settings::NIGHT_DIM_PCT : -1);
@@ -1355,6 +1404,7 @@ void Gadget_Tick(const DateTime &now)
   Apps_Tick();
   Study_Tick();
   Motion_Update();
+  flipTick();
 }
 
 bool Gadget_Draws(Mode m)
@@ -1737,7 +1787,8 @@ String Gadget_Command(const String &name, const String &arg)
              a.on ? "true" : "false", a.hour, a.minute, settings::daysText(a.days).c_str());
     alarms += one;
   }
-  alarms += "],";
+  alarms += "],\"face_down\":";
+  alarms += flipped ? "true," : "false,";
   // Built as a String: the station name and the stream title come from outside and may be long or hold any character.
   String json;
   json.reserve(640);

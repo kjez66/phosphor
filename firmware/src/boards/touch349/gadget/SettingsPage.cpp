@@ -115,8 +115,11 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
       <div class="shrink"><label id="t-sleep">Screen off at night</label>
         <div class="alarm-head"><input type="checkbox" id="sleep-on" title="On">
           <input type="time" id="sleep-from" required> – <input type="time" id="sleep-to" required></div></div>
+      <div class="shrink"><label id="t-flip">Face down</label>
+        <div class="alarm-head"><input type="checkbox" id="flip"><span class="when" id="t-flip-what">Silence and dark</span></div></div>
     </div>
     <p class="hint" id="t-sleep-hint">The screen goes dark between these hours. A tap wakes it for 60 seconds; a ringing alarm turns it on.</p>
+    <p class="hint" id="t-flip-hint">Face down: lay the board on its glass and a ringing alarm and the radio stop and the screen goes dark. Turn it up again for the screen.</p>
   </section>
 
   <section>
@@ -176,7 +179,8 @@ let S = { city: '', lat: 0, lon: 0, lang: 'en', h24: '1', unit: 'c', night: '0',
 const TR = {
   't-title': 'Ayarlar', 't-sub': 'Kaydet’e basınca cihazda hemen geçerli olur.', 't-loc': 'Konum', 't-now': 'Hava ve saat:',
   't-alarms': 'Alarmlar', 't-alarms-hint': 'Her alarm seçtiğin günlerde radyoyla çalar. Gün seçilmezse bir kez çalar, sonra kendini kapatır. En çok 8.',
-  't-disp': 'Ekran', 't-sleep': 'Gece ekran kapalı',
+  't-disp': 'Ekran', 't-sleep': 'Gece ekran kapalı', 't-flip': 'Ters çevirince', 't-flip-what': 'Sessiz ve karanlık',
+  't-flip-hint': 'Yüzü aşağı: cihazı camı üstüne yatırınca çalan alarm ve radyo durur, ekran kararır. Ekran için geri çevir.',
   't-sleep-hint': 'Ekran bu saatler arasında kararır. Dokununca 60 saniye açılır; çalan alarm ekranı açar.', 't-lang': 'Dil', 't-clock': 'Saat', 't-unit': 'Sıcaklık', 't-night': 'Gece kısma (ekran %15)', 't-pages': 'Sayfalar', 't-pages-hint': 'Cihazda kaydırarak gezdiğin sayfalar. İstemediklerinin işaretini kaldır; saat ve bu ayar sayfası hep kalır.', 't-pomo': 'Odak sayacı (dakika)', 't-focus': 'Odak',
   't-short': 'Kısa mola', 't-long': 'Uzun mola', 't-radio': 'Radyo',
   't-radio-hint': 'Her grup radyo ekranında bir buton (en çok 7). Aynı butona tekrar dokununca gruptaki sonraki istasyona geçer.',
@@ -248,7 +252,7 @@ function renderAlarms() {
 }
 function serialize() {
   const from = $('#sleep-from').value || '23:00', to = $('#sleep-to').value || '07:00';
-  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nsleep=${$('#sleep-on').checked ? 1 : 0}|${from}|${to}\nhide=${S.hide || ''}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\n`;
+  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nsleep=${$('#sleep-on').checked ? 1 : 0}|${from}|${to}\nflip=${$('#flip').checked ? 1 : 0}\nhide=${S.hide || ''}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\n`;
   S.groups.forEach(g => t += `group=${g.key}|${g.name}\n`);
   S.stations.forEach(s => t += `station=${s.g}|${s.name}|${s.url}\n`);
   if (!S.alarms.length) t += 'alarm=\n';
@@ -419,7 +423,7 @@ $('#st-add').onclick = () => {
 $('#add-alarm').onclick = () => { if (S.alarms.length < 8) { S.alarms.push({ on: true, time: '07:00', days: '12345' }); renderAlarms(); dirty(); } };
 $('#add-group').onclick =() => { if (S.groups.length < 7) { S.groups.push({ key: 'NEW', name: 'New' }); render(); dirty(); } };
 ['focus', 'short', 'long'].forEach(id => $('#' + id).oninput = dirty);
-['sleep-on', 'sleep-from', 'sleep-to'].forEach(id => $('#' + id).onchange = dirty);
+['sleep-on', 'sleep-from', 'sleep-to', 'flip'].forEach(id => $('#' + id).onchange = dirty);
 
 $('#export').onclick = () => {
   const a = document.createElement('a');
@@ -447,6 +451,7 @@ fetch('/api/settings').then(r => r.text()).then(t => {
   $('#focus').value = S.focus; $('#short').value = S.short; $('#long').value = S.long;
   const sl = String(S.sleep).split('|');
   $('#sleep-on').checked = sl[0] === '1'; $('#sleep-from').value = sl[1] || '23:00'; $('#sleep-to').value = sl[2] || '07:00';
+  $('#flip').checked = S.flip !== '0';
   render(); status('');
 });
 </script>

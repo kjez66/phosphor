@@ -13,6 +13,7 @@
 //   unit=c                  c | f, temperatures (and wind in mph with f)
 //   focus=25  short=5  long=15   pomodoro minutes
 //   sleep=1|23:00|07:00     screen off (1|0) from | to; a touch wakes it for a minute
+//   flip=1                  face down: alarm and radio stop, screen off
 //   hide=radio,snow        pages left out of the swipe ring (clock and settings cannot be hidden)
 //   group=80S|80s           radio button label (up to 6 letters) | full genre name; order = button order
 //   station=0|Heart 80s|http://...   group index | name | stream URL (MP3 or AAC over HTTP/HTTPS)
@@ -64,6 +65,8 @@ bool nightWindow(int mode, int &start_min, int &end_min);  // false for "off"
 constexpr int SLEEP_WAKE_S = 60;
 bool sleepWindow(int &from_min, int &to_min);
 bool inWindow(int minute, int from_min, int to_min);  // from inclusive, to exclusive
+// Laid face down: the ringing alarm and the radio stop and the screen goes dark until it is turned up again.
+bool flipSilence();
 String city();
 // Pages hidden from the ring, by page key ("radio", "snow", ...), as the comma list of the file.
 bool pageHidden(const char *key);

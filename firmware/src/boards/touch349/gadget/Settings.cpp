@@ -25,6 +25,7 @@ struct Values {
   int night = 0;  // night dim window, index into NIGHTS (0 = off)
   bool sleep = false;            // screen off from sleep_from to sleep_to (minutes of the day; may wrap past midnight)
   int sleep_from = 23 * 60, sleep_to = 7 * 60;
+  bool flip = true;              // face down: silence (alarm, radio) and screen off
   String hide;    // comma list of hidden page keys
   RadioGroup groups[MAX_GROUPS];
   int n_groups = 0;
@@ -80,6 +81,7 @@ static String serialize(const Values &v)
   snprintf(sleep, sizeof(sleep), "sleep=%d|%02d:%02d|%02d:%02d\n", v.sleep ? 1 : 0, v.sleep_from / 60, v.sleep_from % 60,
            v.sleep_to / 60, v.sleep_to % 60);
   out += sleep;
+  out += String("flip=") + (v.flip ? "1" : "0") + "\n";
   out += "hide=" + v.hide + "\n";
   out += "focus=" + String(v.focus) + "\n";
   out += "short=" + String(v.short_b) + "\n";
@@ -196,6 +198,7 @@ static bool parse(const String &body, Values &v, String &err)
     else if (k == "h24") v.h24 = val.toInt() != 0;
     else if (k == "unit") v.fahr = val.startsWith("f");
     else if (k == "night") v.night = constrain(val.toInt(), 0, NIGHT_MODES - 1);
+    else if (k == "flip") v.flip = val.toInt() != 0;
     else if (k == "sleep") {
       if (!parseSleep(val, v, err)) return false;
     }
@@ -372,6 +375,7 @@ bool tr() { return cur.tr; }
 bool h24() { return cur.h24; }
 bool fahrenheit() { return cur.fahr; }
 int nightMode() { return cur.night; }
+bool flipSilence() { return cur.flip; }
 bool sleepWindow(int &from_min, int &to_min)
 {
   from_min = cur.sleep_from;
