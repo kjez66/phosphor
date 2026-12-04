@@ -289,7 +289,7 @@ function addStation(name, url) {
 async function test(url) {
   status(w('testing'));
   const b = new URLSearchParams({ name: 'radiotest', arg: url });
-  try { await fetch('/cmd', { method: 'POST', body: b }); } catch (e) {}
+  try { await fetch('/cmd', { method: 'POST', headers: { 'X-Phosphor': '1' }, body: b }); } catch (e) {}
 }
 
 $('#city-go').onclick = async () => {

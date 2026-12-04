@@ -187,7 +187,9 @@ Every push to `main` is built by GitHub Actions and published to the installer p
 
 ## HTTP API
 
-The main endpoints, plain HTTP on your local network (`GET /status` also tells you the board's IP address):
+The main endpoints, plain HTTP on your local network (`GET /status` also tells you the board's IP address). Every
+`POST` needs the header `X-Phosphor: 1` (the admin ones `X-Token` instead), for example
+`curl -H 'X-Phosphor: 1' -d name=radio -d arg=toggle http://desk.local/cmd`:
 
 | Request | |
 |---|---|
@@ -198,20 +200,26 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 | `POST /cmd` `name=theme arg=vfd\|c64\|amiga\|atari` | change the look |
 | `POST /cmd` `name=app arg=fener\|blackjack\|runner\|level\|coin\|breathe\|score\|lamp\|close` | open an app or game, or close it |
 | `POST /text` `text=... title=... ttl=60` | show a message |
-| `GET/POST /api/settings` | the settings as `key=value` lines (POST needs the header `X-Phosphor: 1`) |
+| `GET/POST /brightness` `pct=5..100`, `GET/POST /display` `on=0\|1` | read (`GET`) or set (`POST`) the backlight and the screen |
+| `GET/POST /api/settings` | the settings as `key=value` lines |
 | `POST /update` | firmware update, needs the `X-Token` header (see above) |
+
+Up to v2.0.2 only settings writes needed `X-Phosphor`: scripts that call `/cmd`, `/page`, `/text` and so on must now
+add it.
 
 ## Security notes
 
-- The device is meant for a home network. Pages, radio, brightness and messages can be changed by anyone on the same
-  Wi-Fi, without a password. Only settings writes need a custom header (`X-Phosphor`), so other websites open in your
-  browser cannot change them. Do not expose the device to the internet.
+- The device is meant for a home network. Pages, radio, brightness, messages and settings can be changed by anyone on
+  the same Wi-Fi, without a password. Every change needs a custom header (`X-Phosphor`), so other websites open in your
+  browser cannot make them. Do not expose the device to the internet.
 - Firmware updates, renaming and Wi-Fi reset over the network need `OTA_TOKEN`; the published builds have none, so
   those are off.
 - There is no microphone code and no cloud account. The board talks to Open-Meteo (weather), NTP servers (time), the
   radio streams you choose (weather is fetched over plain HTTP) and, once a day, the installer page
-  (`melihkoray.github.io`, HTTPS) to read the latest version number. The settings page in your phone's browser also
-  talks to Open-Meteo geocoding and Radio Browser.
+  (`melihkoray.github.io`, HTTPS) to read the latest version number. Only when you tap the middle of the **City** row in
+  **Settings** on the board, it asks [ip-api.com](https://ip-api.com) (plain HTTP) where your internet connection is, to suggest the
+  nearest city; that service sees your public IP address. The settings page in your phone's browser also talks to
+  Open-Meteo geocoding and Radio Browser.
 - The installer and the release files are built by GitHub Actions on GitHub's servers from this repository
   ([workflow](.github/workflows/build.yml)), not on anyone's computer. Since 22 Nov 2026 every build also gets a
   `SHA256SUMS.txt` and a signed [build provenance attestation](https://github.com/melihkoray/phosphor/attestations): to

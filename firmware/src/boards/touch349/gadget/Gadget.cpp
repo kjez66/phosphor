@@ -196,6 +196,29 @@ static String mss(int32_t secs)
 
 static bool blinkOn(uint32_t period = 500) { return (millis() / period) % 2 == 0; }
 
+// s as a quoted JSON string: quote, backslash and control characters escaped; UTF-8 passes through as it is.
+static String jsonString(const String &s)
+{
+  String out;
+  out.reserve(s.length() + 2);
+  out += '"';
+  for (size_t i = 0; i < s.length(); i++) {
+    char c = s[i];
+    if (c == '"' || c == '\\') {
+      out += '\\';
+      out += c;
+    } else if ((uint8_t)c < 0x20) {
+      char esc[8];
+      snprintf(esc, sizeof(esc), "\\u%04x", (unsigned)(uint8_t)c);
+      out += esc;
+    } else {
+      out += c;
+    }
+  }
+  out += '"';
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Alarm and timer logic
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1473,17 +1496,33 @@ String Gadget_Command(const String &name, const String &arg)
   }
   state.dirty = true;
   static const char *const RS[] = { "off", "connecting", "playing", "failed" };
-  String title = Radio_Title();
-  title.replace("\\", "");
-  title.replace("\"", "'");
   float ax, ay, az;
   Motion_Raw(ax, ay, az);
-  char json[720];
-  snprintf(json, sizeof(json),
-           "{\"theme\":\"%s\",\"natural_scenes\":%s,\"radio\":\"%s\",\"station\":%d,\"station_name\":\"%s\",\"title\":\"%s\",\"volume\":%d,"
-           "\"alarm\":\"%02d:%02d\",\"alarm_on\":%s,\"ringing\":%s,\"timer\":\"%s\",\"timer_state\":%d,\"accel\":[%.2f,%.2f,%.2f],%s}",
-           theme::def().key, theme::naturalScenes() ? "true" : "false", RS[(int)Radio_State()], Radio_Station(), settings::station(Radio_Station()).name.c_str(), title.c_str(), Radio_Volume(), alarm_h,
-           alarm_m, alarm_on ? "true" : "false", ringing ? "true" : "false", mss((eggLeftMs() + 999) / 1000).c_str(), (int)phase, ax, ay, az, RadioFace_Status().c_str());
+  char nums[200];
+  snprintf(nums, sizeof(nums),
+           "\"volume\":%d,\"alarm\":\"%02d:%02d\",\"alarm_on\":%s,\"ringing\":%s,\"timer\":\"%s\",\"timer_state\":%d,"
+           "\"accel\":[%.2f,%.2f,%.2f],",
+           Radio_Volume(), alarm_h, alarm_m, alarm_on ? "true" : "false", ringing ? "true" : "false",
+           mss((eggLeftMs() + 999) / 1000).c_str(), (int)phase, ax, ay, az);
+  // Built as a String: the station name and the stream title come from outside and may be long or hold any character.
+  String json;
+  json.reserve(640);
+  json += "{\"theme\":\"";
+  json += theme::def().key;
+  json += "\",\"natural_scenes\":";
+  json += theme::naturalScenes() ? "true" : "false";
+  json += ",\"radio\":\"";
+  json += RS[(int)Radio_State()];
+  json += "\",\"station\":";
+  json += Radio_Station();
+  json += ",\"station_name\":";
+  json += jsonString(settings::station(Radio_Station()).name);
+  json += ",\"title\":";
+  json += jsonString(Radio_Title());
+  json += ",";
+  json += nums;
+  json += RadioFace_Status();
+  json += "}";
   return json;
 }
 

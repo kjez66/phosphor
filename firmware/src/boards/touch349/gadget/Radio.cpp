@@ -22,6 +22,9 @@ static void (*amp)(bool) = nullptr;
 static Audio *audio = nullptr;
 static volatile bool ready = false;
 
+// The command from the UI thread to the radio task: written and taken as a whole under cmd_mux, so the task never
+// copies a URL that a second Radio_Play is rewriting at the same time.
+static portMUX_TYPE cmd_mux = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool cmd_pending = false;
 static volatile bool want_on = false;
 static volatile int want_station = 3;
@@ -404,12 +407,16 @@ static void radioTask(void *)
   static int16_t beep_buf[480 * 2];
   for (;;) {
     if (cmd_pending) {
+      portENTER_CRITICAL(&cmd_mux);
       cmd_pending = false;
-      if (want_on) {
+      bool on = want_on;
+      int st = want_station;
+      if (on) strlcpy(url_cur, want_url, sizeof(url_cur));
+      portEXIT_CRITICAL(&cmd_mux);
+      if (on) {
         retries = 0;
         last_ok_ms = millis();
-        strlcpy(url_cur, want_url, sizeof(url_cur));
-        connect(want_station);
+        connect(st);
       } else {
         audio->stopSong();
         rstate = RadioState::Off;
@@ -496,26 +503,33 @@ void Radio_Play(int idx)
   if (idx < 0 || idx >= settings::stationCount()) {
     return;
   }
-  strlcpy(want_url, settings::station(idx).url.c_str(), sizeof(want_url));
+  const char *url = settings::station(idx).url.c_str();
+  portENTER_CRITICAL(&cmd_mux);
+  strlcpy(want_url, url, sizeof(want_url));
   want_station = idx;
   station = idx;
   want_on = true;
   cmd_pending = true;
+  portEXIT_CRITICAL(&cmd_mux);
 }
 
 void Radio_PlayUrl(const char *url)
 {
+  portENTER_CRITICAL(&cmd_mux);
   strlcpy(want_url, url, sizeof(want_url));
   want_station = -1;
   want_on = true;
   cmd_pending = true;
+  portEXIT_CRITICAL(&cmd_mux);
 }
 
 void Radio_Stop()
 {
-  want_on = false;
   ramp_ms = 0;
+  portENTER_CRITICAL(&cmd_mux);
+  want_on = false;
   cmd_pending = true;
+  portEXIT_CRITICAL(&cmd_mux);
 }
 
 void Radio_Toggle()

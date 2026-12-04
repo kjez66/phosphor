@@ -5,12 +5,15 @@
 #include <Preferences.h>
 #include <esp_littlefs.h>
 #include <esp_partition.h>
+#include <memory>
+#include <new>
 #include "Stations.h"
 #include "../../../core/net.h"
 
 namespace settings {
 
 static const char *PATH = "/settings.txt";
+static const char *TMP_PATH = "/settings.tmp";
 
 struct Values {
   String city = "Istanbul";
@@ -33,9 +36,9 @@ static uint32_t ver = 1;
 static volatile int pending_off = 0x7fffffff;
 static int applied_off = 0x7fffffff;
 
-static void defaults(Values &v)
+// The radio lists of a fresh install; v must be freshly constructed (the other fields keep their initializers).
+static void defaultLists(Values &v)
 {
-  v = Values();
   v.n_groups = DEFAULT_GROUP_COUNT;
   for (int i = 0; i < v.n_groups; i++) v.groups[i] = { DEFAULT_GROUPS[i].key, DEFAULT_GROUPS[i].name };
   v.n_stations = min(DEFAULT_STATION_COUNT, MAX_STATIONS);
@@ -122,7 +125,10 @@ static bool parse(const String &body, Values &v, String &err)
       v.stations[v.n_stations++] = { (uint8_t)max(g, 0), name.length() ? name : String("STATION"), url };
     }
   }
-  if (v.lat < -90 || v.lat > 90 || v.lon < -180 || v.lon > 180) { err = "latitude/longitude out of range"; return false; }
+  if (!(v.lat >= -90 && v.lat <= 90 && v.lon >= -180 && v.lon <= 180)) {  // written so that NaN fails too
+    err = "latitude/longitude out of range";
+    return false;
+  }
   v.focus = constrain(v.focus, 1, 180);
   v.short_b = constrain(v.short_b, 1, 60);
   v.long_b = constrain(v.long_b, 1, 120);
@@ -133,17 +139,21 @@ static bool parse(const String &body, Values &v, String &err)
   return true;
 }
 
+// Writes the whole file next to the old one, then renames it over it: LittleFS replaces the old file in one step, so a
+// power cut leaves either the old settings or the new ones. Only if rename will not replace a file does it fall back
+// to remove + rename; begin() picks up a settings.tmp that was left without a settings.txt.
 static bool save(const Values &v)
 {
   if (!fs_ok) return false;
-  File f = LittleFS.open("/settings.tmp", "w");
+  File f = LittleFS.open(TMP_PATH, "w");
   if (!f) return false;
   String s = serialize(v);
   bool ok = f.print(s) == s.length();
   f.close();
   if (!ok) return false;
+  if (LittleFS.rename(TMP_PATH, PATH)) return true;
   LittleFS.remove(PATH);
-  return LittleFS.rename("/settings.tmp", PATH);
+  return LittleFS.rename(TMP_PATH, PATH);
 }
 
 // v1.1 moved "ffat" (partitions.csv). The first boot on the new table reads settings.txt from where the old 9.9 MB
@@ -193,9 +203,12 @@ static String rescueOldSettings()
 
 void begin()
 {
-  defaults(cur);
+  defaultLists(cur);
   String rescued = rescueOldSettings();  // before the new "ffat" is mounted (and maybe formatted)
   fs_ok = LittleFS.begin(true, "/fs", 5, "ffat");
+  if (fs_ok && !LittleFS.exists(PATH) && LittleFS.exists(TMP_PATH)) {
+    LittleFS.rename(TMP_PATH, PATH);  // power was cut between save()'s fallback remove and rename
+  }
   if (fs_ok && rescued.length() && !LittleFS.exists(PATH)) {
     File f = LittleFS.open(PATH, "w");
     if (f) {
@@ -211,10 +224,16 @@ void begin()
   if (!f) return;
   String body = f.readString();
   f.close();
-  Values v;
-  defaults(v);
+  // Values is about 2.5 KB (60 stations, 7 groups, all Strings): working copies go on the heap, not on the 8 KB stack
+  // of the loop task, which runs this from setup() under several other frames.
+  std::unique_ptr<Values> v(new (std::nothrow) Values());
+  if (!v) {
+    Serial.println("settings: out of memory, using defaults");
+    return;
+  }
+  defaultLists(*v);
   String err;
-  if (parse(body, v, err)) cur = v;
+  if (parse(body, *v, err)) cur = std::move(*v);
   else Serial.printf("settings: bad file (%s), using defaults\n", err.c_str());
 }
 
@@ -222,14 +241,19 @@ String text() { return serialize(cur); }
 
 bool apply(const String &body, String &err)
 {
-  Values v = cur;
-  if (!parse(body, v, err)) return false;
-  bool moved = fabsf(v.lat - cur.lat) > 0.0001f || fabsf(v.lon - cur.lon) > 0.0001f;
-  cur = v;
-  if (!save(cur)) {
+  std::unique_ptr<Values> v(new (std::nothrow) Values(cur));  // on the heap, see begin()
+  if (!v) {
+    err = "out of memory";
+    return false;
+  }
+  if (!parse(body, *v, err)) return false;
+  // Saved first: if the file cannot be written, the board keeps running what the file says, and the error is true.
+  if (!save(*v)) {
     err = "could not write the settings file";
     return false;
   }
+  bool moved = fabsf(v->lat - cur.lat) > 0.0001f || fabsf(v->lon - cur.lon) > 0.0001f;
+  cur = std::move(*v);
   if (moved) applied_off = 0x7fffffff;  // new city: take the next offset the weather reports
   ver++;
   return true;

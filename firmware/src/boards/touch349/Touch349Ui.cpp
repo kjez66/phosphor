@@ -131,7 +131,7 @@ static void drawInfoPage(const DateTime &now)
 {
   char text[80];
 
-  drawHeader("Sistem");
+  drawHeader(L("System", "Sistem"));
   u8g2->setFont(u8g2_font_6x13_te);
 
   int y = 62;
@@ -164,7 +164,7 @@ static void drawInfoPage(const DateTime &now)
   row("PSRAM", text);
   snprintf(text, sizeof(text), settings::tr() ? "%u KB boş" : "%u KB free", (unsigned)(ESP.getFreeHeap() / 1024));
   row("Heap", text);
-  snprintf(text, sizeof(text), "%.2f V (%%%d)", state.batt_v, state.batt_pct);
+  snprintf(text, sizeof(text), settings::tr() ? "%.2f V (%%%d)" : "%.2f V (%d%%)", state.batt_v, state.batt_pct);
   row(L("Battery", "Pil"), text);
   snprintf(text, sizeof(text), settings::tr() ? "%lu dk" : "%lu min", (unsigned long)(millis() / 60000));
   row(L("Uptime", "Açık süre"), text);

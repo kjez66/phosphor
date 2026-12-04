@@ -60,7 +60,12 @@ class Touch349Board : public Board {
   DateTime now() override;
   void setTime(const DateTime &t) override;
   Sensors readSensors() override;
-  bool keyDown() override;
+  void pollInput() override;
+  // The speaker belongs to the radio (gadget/Radio.h): beeps mix into the stream, the level is the radio volume.
+  bool hasSpeaker() const override { return true; }
+  void beep(int hz, int ms) override;
+  int volume() const override;
+  void setVolume(int pct) override;
   void setBrightness(int pct, bool show_level = true) override;
   int brightness() const override { return brightness_pct_; }
   void setDim(int pct) override;

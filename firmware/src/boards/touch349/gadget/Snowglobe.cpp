@@ -95,10 +95,22 @@ static void paintLight(bool on)
     }
 }
 
+// Two W x H layers in PSRAM; both or neither (out of memory: the page then draws nothing rather than writing to null).
+static bool allocLayers(uint8_t *&a, uint8_t *&b)
+{
+  a = (uint8_t *)ps_malloc(W * H);
+  b = (uint8_t *)ps_malloc(W * H);
+  if (a && b) return true;
+  free(a);
+  free(b);
+  a = b = nullptr;
+  Serial.println("snow: out of memory");
+  return false;
+}
+
 static void build()
 {
-  scene = (uint8_t *)ps_malloc(W * H);
-  solid = (uint8_t *)ps_malloc(W * H);
+  if (!allocLayers(scene, solid)) return;
   memset(solid, 0, W * H);
   t_scene = scene;
   t_solid = solid;
@@ -560,8 +572,7 @@ static bool inDome(int x, int y)
 
 static void buildGlobe()
 {
-  gscene = (uint8_t *)ps_malloc(W * H);
-  gsolid = (uint8_t *)ps_malloc(W * H);
+  if (!allocLayers(gscene, gsolid)) return;
   t_scene = gscene;
   t_solid = gsolid;
   memset(gscene, NIGHT, W * H);
@@ -747,6 +758,7 @@ static void holidayGlobe()
 static void drawGlobe(const char *corner_text)
 {
   if (!gscene) buildGlobe();
+  if (!gscene) return;
   if (!globe_ready) globeInit();
   if (shake_pending) {
     shake_pending = false;
@@ -799,6 +811,7 @@ void Snowglobe_Draw(const char *corner_text)
   snow_retro = false;
   deer_ground = -1;
   if (!scene) build();
+  if (!scene) return;
   t_scene = scene;
   t_solid = solid;
   frame_no++;

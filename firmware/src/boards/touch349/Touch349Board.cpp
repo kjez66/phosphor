@@ -5,6 +5,7 @@
 
 #include "Touch349Board.h"
 #include "gadget/Apps.h"
+#include "gadget/Radio.h"
 #include "gadget/Settings.h"
 #include <Preferences.h>
 #include <driver/gpio.h>
@@ -700,8 +701,13 @@ void Touch349Board::checkButtons(uint32_t now_ms)
   }
 }
 
-// A tap on the glass is reported as a short key press; with the screen off the glass does nothing.
-bool Touch349Board::keyDown()
+void Touch349Board::beep(int hz, int ms) { Radio_Beep(hz, ms); }
+int Touch349Board::volume() const { return Radio_Volume(); }
+void Touch349Board::setVolume(int pct) { Radio_SetVolume(pct); }
+
+// Buttons, the end of the level overlay, and touch turned into gestures for the gadget. With the screen off a touch
+// only wakes it.
+void Touch349Board::pollInput()
 {
   uint32_t now_ms = millis();
   checkButtons(now_ms);
@@ -726,7 +732,6 @@ bool Touch349Board::keyDown()
       trackGesture(down, x, y, now_ms);
     }
   }
-  return false;  // the gadget handles touches itself
 }
 
 #endif  // BOARD_TOUCH349
