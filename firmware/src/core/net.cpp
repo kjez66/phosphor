@@ -1,6 +1,10 @@
 // Wi-Fi setup portal, mDNS name, NTP time and the HTTP API.
 //
-//   GET  /         control page (send text or an image from any browser)
+// Every request that changes something needs the header X-Phosphor: 1 (the admin ones X-Token instead). A web page on
+// another site cannot send a custom header without a CORS preflight, which this server never approves, so it cannot
+// drive the board through the visitor's browser; the pages the board serves itself are same-origin and send it.
+//
+//   GET  /         control page (send text from any browser)
 //   GET  /status   JSON status
 //   GET  /screen   what is on screen now, local pages too, in the board's format (RGB565)
 //   POST /text     text=..., title=..., ttl=seconds
@@ -8,9 +12,11 @@
 //   POST /clock    back to the clock page
 //   POST /page     name=clock|radio|weather|timer|aquarium|...: show that page
 //   POST /cmd      name=..., arg=...: board commands (radio, vol, alarm, timer, state)
+//   GET  /brightness, /display          read the backlight level / screen on (1) or off (0)
+//   POST /brightness pct=5..100, /display on=0|1
 //   GET  /settings      settings page for boards that have one (city, language, radio list...)
 //   GET  /api/settings  the settings as text, one key=value per line
-//   POST /api/settings  the same text in the body (needs header X-Phosphor: 1); saved and applied at once
+//   POST /api/settings  the same text in the body; saved and applied at once
 //   POST /beep     f=Hz, ms=duration, vol=0-100: test tone on the speaker
 //   POST /update   multipart firmware .bin            (X-Token header)
 //   POST /assets   multipart asset pack (build/assets.bin), restarts (X-Token header)
@@ -24,10 +30,11 @@
 #include <Update.h>
 #include <Preferences.h>
 #include <esp_mac.h>
+#include <esp_sntp.h>
+#include <atomic>
 #include "net.h"
 #include "Board.h"
 #include "Assets.h"
-#include "Audio.h"
 #include "Improv.h"
 #include "Watchdog.h"
 #include "state.h"
@@ -43,17 +50,21 @@
 #endif
 
 #define TZ_ISTANBUL "<+03>-3"
-#define TIME_RESYNC_MS (6UL * 3600 * 1000)
 #define WIFI_RETRY_MS 30000
 
 static WebServer server(80);
 static Preferences prefs;
 static bool services_started = false;
-static uint32_t time_synced_ms = 0;
+static uint32_t time_synced_ms = 0;  // when the RTC last got NTP time; 0 before the first answer
+// Why the RTC should get the system time again, as bits: set by the SNTP callback (lwIP's task) or a new time zone,
+// taken all at once by syncTime() in the main loop with exchange(), so no request is lost or taken twice.
+enum : uint32_t { SYNC_NTP = 1, SYNC_ZONE = 2 };
+static std::atomic<uint32_t> sync_wanted{ 0 };
+// The core builds with -mdisable-hardware-atomics, so exchange() and fetch_or() are calls to __atomic_*_4 in IDF's
+// newlib. For a variable in internal RAM, as this one, they are an S32C1I compare-and-swap loop without a lock.
 static uint32_t last_retry_ms = 0;
 
-static bool ota_authorized = false;
-static bool assets_ok = false;  // the asset pack upload so far
+static bool assets_ok = false;  // the asset pack upload of the current request so far
 static uint8_t *upload_buf = nullptr;
 static size_t upload_len = 0;
 static bool upload_overflow = false;
@@ -99,9 +110,40 @@ static String sanitizeName(String raw)
   return out.length() ? out : defaultName();
 }
 
+// The X-Token of the request being handled. WebServer clears the collected headers at the start of every request and
+// has read them all before the first upload callback, so this holds for the request itself, at every stage of it.
+// Compared in a time that does not depend on where the token differs.
 static bool authorized()
 {
-  return strlen(OTA_TOKEN) > 0 && server.header("X-Token") == OTA_TOKEN;
+  static const char want[] = OTA_TOKEN;
+  const size_t n = sizeof(want) - 1;
+  String given = server.header("X-Token");
+  if (!n || given.length() != n) {
+    return false;
+  }
+  uint8_t diff = 0;
+  for (size_t i = 0; i < n; i++) {
+    diff |= (uint8_t)given[i] ^ (uint8_t)want[i];
+  }
+  return diff == 0;
+}
+
+// Requests that change something must carry X-Phosphor (see the top of this file). Answers 403 and returns false
+// when it is missing.
+static bool sameSite()
+{
+  if (server.hasHeader("X-Phosphor")) {
+    return true;
+  }
+  server.send(403, "text/plain", "missing X-Phosphor header\n");
+  return false;
+}
+
+// The request carried a file and it arrived whole. WebServer drops the upload of an earlier request when it starts
+// parsing the next one, and an upload cut off midway (UPLOAD_FILE_ABORTED) never reaches the request handler.
+static bool uploadDone()
+{
+  return server.hasUpload() && server.upload().status == UPLOAD_FILE_END;
 }
 
 static void setTimeout()
@@ -132,7 +174,7 @@ a{color:#1d1c1a}
 <script>
 const $=id=>document.getElementById(id);
 function say(t){$('msg').textContent=t}
-async function post(url,body){const r=await fetch(url,{method:'POST',body});say(r.ok?'Sent':'Error: '+await r.text())}
+async function post(url,body){const r=await fetch(url,{method:'POST',headers:{'X-Phosphor':'1'},body});say(r.ok?'Sent':'Error: '+await r.text())}
 function sendText(){const p=new URLSearchParams({text:$('text').value,title:$('title').value});post('/text',p)}
 fetch('/status').then(r=>r.json()).then(s=>{$('name').textContent=s.name+'.local';
 $('info').textContent=`${s.ip} · ${s.temp_c.toFixed(1)}° · ${Math.round(s.humidity)}% humidity · firmware ${s.fw}`});
@@ -159,7 +201,7 @@ static void sendStatus()
            isnan(state.temp_c) ? 0.0 : state.temp_c, isnan(state.humi) ? 0.0 : state.humi, state.batt_v,
            (unsigned long)(millis() / 1000), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram(), UpdateCheck_Newer(), (unsigned)uh0, (unsigned)uh1, UpdateCheck_Code(),
            board().model(), board().width(), board().height(), board().frameFormat(),
-           Audio_Ready() ? "true" : "false", Audio_Volume(), state.inverted ? "true" : "false", board().displayOn(), board().brightness(), board().dimLevel(),
+           board().hasSpeaker() ? "true" : "false", board().volume(), state.inverted ? "true" : "false", board().displayOn(), board().brightness(), board().dimLevel(),
            Watchdog_ResetReason(), board().boardRevision(), knock);
   server.send(200, "application/json", json);
 }
@@ -203,6 +245,7 @@ static void setupRoutes()
   });
 
   server.on("/text", HTTP_POST, []() {
+    if (!sameSite()) return;
     String text = server.hasArg("text") ? server.arg("text") : server.arg("plain");
     text.trim();
     if (!text.length()) {
@@ -220,6 +263,7 @@ static void setupRoutes()
   server.on(
     "/image", HTTP_POST,
     []() {
+      if (!sameSite()) return;
       bool ok = !upload_overflow && upload_buf && state.image && board().acceptFrame(upload_buf, upload_len, state.image);
       if (!ok) {
         server.send(400, "text/plain", "not a frame for this board\n");
@@ -249,44 +293,57 @@ static void setupRoutes()
       }
     });
 
-  // Backlight: POST /brightness?pct=5..100; GET reads it. Boards without a backlight answer 501.
-  server.on("/brightness", HTTP_ANY, []() {
+  // Backlight: POST /brightness pct=5..100 sets it, GET only reads it. Boards without a backlight answer 501.
+  static auto brightness = [](bool change) {
     if (board().brightness() < 0) {
       server.send(501, "text/plain", "no backlight\n");
       return;
     }
-    if (server.hasArg("pct")) {
+    if (change && server.hasArg("pct")) {
       board().setBrightness(server.arg("pct").toInt());
     }
     server.send(200, "text/plain", String(board().brightness()) + "\n");
+  };
+  server.on("/brightness", HTTP_GET, []() { brightness(false); });
+  server.on("/brightness", HTTP_POST, []() {
+    if (sameSite()) brightness(true);
   });
 
-  // Screen off/on (the board keeps running): POST /display?on=0|1; GET reads it. 501 where the board cannot.
-  server.on("/display", HTTP_ANY, []() {
+  // Screen off/on (the board keeps running): POST /display on=0|1 sets it, GET only reads it. 501 where the board
+  // cannot.
+  static auto display = [](bool change) {
     if (board().displayOn() < 0) {
       server.send(501, "text/plain", "no display control\n");
       return;
     }
-    if (server.hasArg("on")) {
+    if (change && server.hasArg("on")) {
       board().setDisplayOn(server.arg("on").toInt() != 0);
     }
     server.send(200, "text/plain", String(board().displayOn()) + "\n");
+  };
+  server.on("/display", HTTP_GET, []() { display(false); });
+  server.on("/display", HTTP_POST, []() {
+    if (sameSite()) display(true);
   });
 
   server.on("/beep", HTTP_POST, []() {
-    if (!Audio_Ready()) {
+    if (!sameSite()) return;
+    if (!board().hasSpeaker()) {
       server.send(501, "text/plain", "no speaker\n");
       return;
     }
     if (server.hasArg("vol")) {
-      Audio_SetVolume(server.arg("vol").toInt());
+      board().setVolume(server.arg("vol").toInt());  // not saved: a restart brings the saved level back
     }
-    Audio_Beep(server.hasArg("f") ? server.arg("f").toInt() : 880, server.hasArg("ms") ? server.arg("ms").toInt() : 300);
+    int hz = server.hasArg("f") ? server.arg("f").toInt() : 880;
+    int ms = server.hasArg("ms") ? server.arg("ms").toInt() : 300;
+    board().beep(constrain(hz, 20, 20000), constrain(ms, 20, 5000));
     server.send(200, "text/plain", "OK\n");
   });
 
   // Any page by name (see MODE_NAMES); the board's own pages included.
   server.on("/page", HTTP_POST, []() {
+    if (!sameSite()) return;
     static const char *NAMES[] = { "clock", "info", "message", "image", "aquarium", "aquarium-night", "radio", "weather", "timer", "snow", "fire", "sea", "study", "wave", "lava", "hourglass", "settings", "tools", "play", "app" };
     String name = server.arg("name");
     for (int i = 0; i < (int)(sizeof(NAMES) / sizeof(NAMES[0])); i++) {
@@ -316,12 +373,7 @@ static void setupRoutes()
   });
 
   server.on("/api/settings", HTTP_POST, []() {
-    // A custom header cannot be sent cross-site without a CORS preflight (which this server never approves), so a web
-    // page on some other site cannot rewrite the settings through the visitor's browser.
-    if (!server.hasHeader("X-Phosphor")) {
-      server.send(403, "text/plain", "missing X-Phosphor header\n");
-      return;
-    }
+    if (!sameSite()) return;
     String err;
     if (board().applySettings(server.arg("plain"), err)) {
       state.dirty = true;
@@ -332,6 +384,7 @@ static void setupRoutes()
   });
 
   server.on("/cmd", HTTP_POST, []() {
+    if (!sameSite()) return;
     String reply = board().command(server.arg("name"), server.arg("arg"));
     if (reply.length()) {
       server.send(200, "application/json", reply + "\n");
@@ -341,6 +394,7 @@ static void setupRoutes()
   });
 
   server.on("/clock", HTTP_POST, []() {
+    if (!sameSite()) return;
     state.mode = state.home;
     state.mode_until_ms = 0;
     state.dirty = true;
@@ -350,8 +404,12 @@ static void setupRoutes()
   server.on(
     "/update", HTTP_POST,
     []() {
-      if (!ota_authorized) {
+      if (!authorized()) {
         server.send(401, "text/plain", "unauthorized\n");
+        return;
+      }
+      if (!uploadDone()) {
+        server.send(400, "text/plain", "no firmware file\n");
         return;
       }
       if (Update.hasError()) {
@@ -362,26 +420,39 @@ static void setupRoutes()
       restartSoon("OK, restarting\n");
     },
     []() {
+      if (!authorized()) {
+        return;  // nothing of an unauthorized request touches the flash
+      }
       HTTPUpload &up = server.upload();
       if (up.status == UPLOAD_FILE_START) {
-        ota_authorized = authorized();
-        if (ota_authorized) {
-          board().showNotice("Updating", "Installing new firmware...");
-          Update.begin(UPDATE_SIZE_UNKNOWN);
+        board().showNotice("Updating", "Installing new firmware...");
+        if (Update.isRunning()) Update.abort();  // begin() refuses while an earlier image is open
+        if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
+          Serial.printf("ota: %s\n", Update.errorString());
         }
-      } else if (up.status == UPLOAD_FILE_WRITE && ota_authorized) {
+      } else if (up.status == UPLOAD_FILE_WRITE) {
         Watchdog_Feed();  // a firmware upload keeps loop() inside the handler for many seconds
-        Update.write(up.buf, up.currentSize);
-      } else if (up.status == UPLOAD_FILE_END && ota_authorized) {
-        Update.end(true);
+        if (Update.isRunning() && Update.write(up.buf, up.currentSize) != up.currentSize) {
+          Serial.printf("ota: %s\n", Update.errorString());
+        }
+      } else if (up.status == UPLOAD_FILE_END) {
+        if (!Update.end(true)) {
+          Serial.printf("ota: %s\n", Update.errorString());
+        }
+      } else if (up.status == UPLOAD_FILE_ABORTED) {
+        Update.abort();  // the connection broke: drop the half image, the next upload starts afresh
       }
     });
 
   server.on(
     "/assets", HTTP_POST,
     []() {
-      if (!ota_authorized) {
+      if (!authorized()) {
         server.send(401, "text/plain", "unauthorized\n");
+        return;
+      }
+      if (!uploadDone()) {
+        server.send(400, "text/plain", "no asset pack file\n");
         return;
       }
       if (!assets_ok) {
@@ -392,19 +463,20 @@ static void setupRoutes()
       restartSoon("OK, restarting\n");
     },
     []() {
+      if (!authorized()) {
+        return;  // nothing of an unauthorized request touches the flash
+      }
       HTTPUpload &up = server.upload();
       if (up.status == UPLOAD_FILE_START) {
-        ota_authorized = authorized();
-        assets_ok = false;
-        if (ota_authorized) {
-          board().showNotice("Updating", "Installing pictures...");
-          assets_ok = assets::writeBegin();
-        }
-      } else if (up.status == UPLOAD_FILE_WRITE && ota_authorized) {
+        board().showNotice("Updating", "Installing pictures...");
+        assets_ok = assets::writeBegin();
+      } else if (up.status == UPLOAD_FILE_WRITE) {
         Watchdog_Feed();
         if (assets_ok) assets_ok = assets::write(up.buf, up.currentSize);
-      } else if (up.status == UPLOAD_FILE_END && ota_authorized) {
+      } else if (up.status == UPLOAD_FILE_END) {
         assets_ok = assets_ok && assets::writeEnd();
+      } else if (up.status == UPLOAD_FILE_ABORTED) {
+        assets_ok = false;
       }
     });
 
@@ -438,6 +510,9 @@ static void startServices()
   MDNS.begin(state.name.c_str());
   MDNS.addService("http", "tcp", 80);
   MDNS.addServiceTxt("http", "tcp", "device", "phosphor");
+  sntp_set_time_sync_notification_cb([](struct timeval *) {  // lwIP's task: no I2C, no printing, no waiting
+    sync_wanted.fetch_or(SYNC_NTP);
+  });
   configTzTime(prefs.getString("tz", TZ_ISTANBUL).c_str(), "pool.ntp.org", "time.google.com");
   setupRoutes();
   server.begin();
@@ -445,10 +520,12 @@ static void startServices()
   Serial.printf("Online: http://%s.local  (%s)\n", state.name.c_str(), Net_Ip().c_str());
 }
 
-// Copies NTP time into the RTC so the clock stays right offline.
+// Copies NTP time into the RTC so the clock stays right offline. Only after an answer from the server: after a software
+// restart (OTA, settings) the system clock still runs, but on the internal RC oscillator over the restart, so it may be
+// minutes off until SNTP sets it; copied then, the RTC kept that error until the next copy.
 static void syncTime()
 {
-  if (time_synced_ms && millis() - time_synced_ms < TIME_RESYNC_MS) {
+  if (!sync_wanted.exchange(0)) {
     return;
   }
   struct tm t;
@@ -560,6 +637,6 @@ void Net_SetTimezone(const char *posix_tz)
   if (prefs.getString("tz", "") != posix_tz) prefs.putString("tz", posix_tz);
   setenv("TZ", posix_tz, 1);
   tzset();
-  time_synced_ms = 0;  // copy the local time into the RTC again
+  if (time_synced_ms) sync_wanted.fetch_or(SYNC_ZONE);  // the system clock has NTP time: copy it again, in the new zone
   Serial.printf("time zone: %s\n", posix_tz);
 }

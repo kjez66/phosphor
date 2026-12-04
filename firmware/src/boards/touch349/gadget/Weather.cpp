@@ -84,9 +84,12 @@ static int arrayAfter(const String &body, const char *section, const char *key, 
   return n;
 }
 
-static int weekdayOf(const String &date)  // "2026-11-19"
+// "2026-11-19" -> 0 (Sunday) .. 6; -1 (no day, the pages leave it out) for anything that is not a date: the reply comes
+// over plain HTTP, so it is not trusted to index the table below.
+static int weekdayOf(const String &date)
 {
   int y = date.substring(0, 4).toInt(), m = date.substring(5, 7).toInt(), d = date.substring(8, 10).toInt();
+  if (y < 2000 || y > 2999 || m < 1 || m > 12 || d < 1 || d > 31) return -1;
   static const int t[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
   if (m < 3) y--;
   return (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;

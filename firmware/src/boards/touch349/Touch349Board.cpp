@@ -5,6 +5,7 @@
 
 #include "Touch349Board.h"
 #include "gadget/Apps.h"
+#include "gadget/Radio.h"
 #include "gadget/Settings.h"
 #include <Preferences.h>
 #include <driver/gpio.h>
@@ -55,7 +56,13 @@
 
 // The panel wants the high byte of each RGB565 pixel first.
 #define SWAP_BYTES true
-#define BRIGHTNESS_MIN_PCT 5  // below this the panel looks switched off
+#define BRIGHTNESS_MIN_PCT 5
+
+// Backlight (V1 and V2): the PWM is RC-filtered into the AP3032's FB pin, so it sets the LED current (active low).
+// Above about 155..175 of 256 there is no light at all, so the lit levels use duty 150..0.
+#define BL_PWM_FREQ_HZ (50 * 1000)
+#define BL_DUTY_DARK 256     // off
+#define BL_DUTY_DIMMEST 150  // dimmest level that still lights on every board
 #define SWIPE_MIN_PX 50
 #define VSWIPE_MIN_PX 34
 #define LONG_PRESS_MS 700
@@ -263,7 +270,7 @@ void Touch349Board::initBacklight()
   timer.speed_mode = LEDC_LOW_SPEED_MODE;
   timer.duty_resolution = LEDC_TIMER_8_BIT;
   timer.timer_num = LEDC_TIMER_3;
-  timer.freq_hz = 50 * 1000;
+  timer.freq_hz = BL_PWM_FREQ_HZ;
   timer.clk_cfg = LEDC_USE_RC_FAST_CLK;
   ledc_timer_config(&timer);
 
@@ -277,15 +284,20 @@ void Touch349Board::initBacklight()
   prefs.begin("rlcd", true);
   brightness_pct_ = constrain(prefs.getUChar("bright", brightness_pct_), BRIGHTNESS_MIN_PCT, 100);
   prefs.end();
-  channel.duty = 256;  // dark (active low) until the first picture comes in with the power-on transition
+  channel.duty = BL_DUTY_DARK;  // dark until the first picture comes in with the power-on transition
   channel.hpoint = 0;
   ledc_channel_config(&channel);
 }
 
+// 0 = off; 1..100 = duty 150..0, squared so the steps look even.
 void Touch349Board::setDuty(int pct)
 {
-  // The backlight driver is active low (as in Waveshare's demo): full duty (256 of 8 bits) is dark, 0 is full light.
-  ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, (100 - constrain(pct, 0, 100)) * 256 / 100);
+  uint32_t duty = BL_DUTY_DARK;
+  if (pct > 0) {
+    const int p = min(pct, 100);
+    duty = BL_DUTY_DIMMEST - (BL_DUTY_DIMMEST * p * p + 5000) / 10000;
+  }
+  ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, duty);
   ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
 }
 
@@ -689,8 +701,13 @@ void Touch349Board::checkButtons(uint32_t now_ms)
   }
 }
 
-// A tap on the glass is reported as a short key press; with the screen off the glass does nothing.
-bool Touch349Board::keyDown()
+void Touch349Board::beep(int hz, int ms) { Radio_Beep(hz, ms); }
+int Touch349Board::volume() const { return Radio_Volume(); }
+void Touch349Board::setVolume(int pct) { Radio_SetVolume(pct); }
+
+// Buttons, the end of the level overlay, and touch turned into gestures for the gadget. With the screen off a touch
+// only wakes it.
+void Touch349Board::pollInput()
 {
   uint32_t now_ms = millis();
   checkButtons(now_ms);
@@ -715,7 +732,6 @@ bool Touch349Board::keyDown()
       trackGesture(down, x, y, now_ms);
     }
   }
-  return false;  // the gadget handles touches itself
 }
 
 #endif  // BOARD_TOUCH349

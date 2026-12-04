@@ -21,7 +21,7 @@ using namespace vfd;
 // Items and texts
 // ---------------------------------------------------------------------------------------------------------------------
 
-enum Item : uint8_t { THEME, CLOCK, UNITS, LANG, BRIGHT, CITY, CYCLE, HOLIDAYS, NIGHT, PAGES, HELP, WIFI, ABOUT, ITEM_COUNT };
+enum Item : uint8_t { THEME, CLOCK, UNITS, LANG, BRIGHT, CITY, CYCLE, HOLIDAYS, NIGHT, SLEEP, FLIP, PAGES, HELP, WIFI, ABOUT, ITEM_COUNT };
 
 struct ItemText {
   const char *en, *tr;            // in the list
@@ -38,6 +38,8 @@ static const ItemText ITEMS[ITEM_COUNT] = {
   { "AUTO PAGE", "OTO SAYFA", "AMBIENT PAGES TURN BY THEMSELVES", "SAHNELER KENDİLİĞİNDEN DÖNER" },
   { "HOLIDAYS", "YILBAŞI", "WINTER LIGHTS ON THE SNOW PAGE", "KAR SAYFASINDA YILBAŞI IŞIKLARI" },
   { "NIGHT DIM", "GECE KISMA", "SCREEN DIMS AT NIGHT", "EKRAN GECE KISILIR" },
+  { "SCREEN OFF", "EKRAN KAPALI", "SCREEN OFF AT NIGHT, TAP WAKES IT", "GECE EKRAN KAPALI, DOKUN AÇILSIN" },
+  { "FACE DOWN", "TERS ÇEVİR", "LAID FACE DOWN: SILENT AND DARK", "YÜZÜ AŞAĞI: SESSİZ VE KARANLIK" },
   { "PAGES", "SAYFALAR", "TAP THE NAME: SHOW OR HIDE", "İSME DOKUN: GÖSTER YA DA GİZLE" },
   { "HELP", "YARDIM", nullptr, nullptr },
   { "WI-FI", "WI-FI", nullptr, nullptr },
@@ -55,8 +57,8 @@ static const HelpPage HELP_PAGES[] = {
     { "SWIPE LEFT/RIGHT: NEXT PAGE", "SWIPE UP/DOWN: VOLUME", "TAP OR HOLD THINGS ON SCREEN", "IN AN APP: SWIPE SIDEWAYS = BACK" },
     { "SAĞA/SOLA KAYDIR: SAYFA", "YUKARI/AŞAĞI KAYDIR: SES", "EKRANDAKİLERE DOKUN, BASILI TUT", "UYGULAMADA: YANA KAYDIR = GERİ" } },
   { "CLOCK", "SAAT",
-    { "TAP THE BELL: ALARM ON/OFF", "TAP ALARM HOURS: +1 HOUR", "TAP ALARM MINUTES: +5 MIN", "HOLD: ALARM ON/OFF" },
-    { "ZİLE DOKUN: ALARM AÇ/KAPA", "ALARM SAATİNE DOKUN: +1 SAAT", "DAKİKAYA DOKUN: +5 DAKİKA", "BASILI TUT: ALARM AÇ/KAPA" } },
+    { "TAP THE BELL: ALARM ON/OFF", "TAP ALARM HOURS: +1 HOUR", "TAP ALARM MINUTES: +5 MIN", "TAP ALARM DAYS: NEXT ALARM" },
+    { "ZİLE DOKUN: ALARM AÇ/KAPA", "ALARM SAATİNE DOKUN: +1 SAAT", "DAKİKAYA DOKUN: +5 DAKİKA", "GÜNLERE DOKUN: SONRAKİ ALARM" } },
   { "RADIO", "RADYO",
     { "TAP: PLAY / STOP", "GENRE KEY: PLAY, AGAIN: NEXT", "HOLD THE EQUALIZER: NEW LOOK", "HOLD THE DANCERS: CHANGE" },
     { "DOKUN: ÇAL / DURDUR", "TÜR: ÇAL, TEKRAR: SONRAKİ", "EKOLAYZIRA BASILI TUT: DEĞİŞ", "DANSÇILARA BASILI TUT: DEĞİŞ" } },
@@ -299,6 +301,26 @@ bool SettingsUi_Busy()
 // Changing values
 // ---------------------------------------------------------------------------------------------------------------------
 
+// Screen off at night: the board steps through off and these windows (whole hours, from - to); the web settings page
+// sets any other hours, which show here as they are until the next step.
+static const uint8_t SLEEP_WINDOWS[][2] = { { 21, 6 }, { 22, 6 }, { 22, 7 }, { 23, 6 }, { 23, 7 }, { 0, 7 }, { 0, 8 } };
+static constexpr int SLEEP_COUNT = sizeof(SLEEP_WINDOWS) / sizeof(SLEEP_WINDOWS[0]);
+
+static void stepSleep(int dir)
+{
+  int from, to, at = 0;  // 0 = off, 1.. = SLEEP_WINDOWS
+  if (settings::sleepWindow(from, to)) {
+    for (int i = 0; i < SLEEP_COUNT; i++)
+      if (from == SLEEP_WINDOWS[i][0] * 60 && to == SLEEP_WINDOWS[i][1] * 60) at = i + 1;
+    if (!at) at = dir > 0 ? 0 : 1;  // other hours: forward goes to the first window, back to off
+  }
+  at = (at + dir + SLEEP_COUNT + 1) % (SLEEP_COUNT + 1);
+  char line[32];
+  if (!at) snprintf(line, sizeof(line), "sleep=0|%02d:%02d|%02d:%02d\n", from / 60, from % 60, to / 60, to % 60);
+  else snprintf(line, sizeof(line), "sleep=1|%02d:00|%02d:00\n", SLEEP_WINDOWS[at - 1][0], SLEEP_WINDOWS[at - 1][1]);
+  apply(line);
+}
+
 static void change(int dir)
 {
   switch (sel) {
@@ -329,6 +351,8 @@ static void change(int dir)
     }
     case HOLIDAYS: SettingsUi_SetHolidays((xmasMode() + dir + 3) % 3); break;
     case NIGHT: apply((String("night=") + (settings::nightMode() + dir + settings::NIGHT_MODES) % settings::NIGHT_MODES + "\n").c_str()); break;
+    case SLEEP: stepSleep(dir); break;
+    case FLIP: apply(settings::flipSilence() ? "flip=0\n" : "flip=1\n"); break;
     case PAGES: page_sel = (page_sel + dir + Gadget_PageCount()) % Gadget_PageCount(); break;
     case HELP: help_page = (help_page + dir + HELP_COUNT) % HELP_COUNT; break;
     default: return;
@@ -448,6 +472,22 @@ static void drawValue()
       }
       break;
     }
+    case SLEEP: {
+      int a, b;
+      if (!settings::sleepWindow(a, b)) {
+        value = L("OFF", "KAPALI");
+      } else {
+        char w[16];
+        snprintf(w, sizeof(w), "%02d:%02d-%02d:%02d", a / 60, a % 60, b / 60, b % 60);
+        value = w;
+        note = L("A TAP WAKES IT FOR A MINUTE", "DOKUNUNCA BİR DAKİKA AÇILIR");
+      }
+      break;
+    }
+    case FLIP:
+      value = settings::flipSilence() ? L("ON", "AÇIK") : L("OFF", "KAPALI");
+      if (settings::flipSilence()) note = L("ALARM, RADIO AND SCREEN OFF", "ALARM, RADYO VE EKRAN KAPANIR");
+      break;
     default: break;
   }
   centered(value.c_str(), VALUE_Y, 4, LIT_INK);

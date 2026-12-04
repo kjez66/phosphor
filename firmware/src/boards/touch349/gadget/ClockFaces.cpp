@@ -154,7 +154,7 @@ void ClockFaces_Draw(const ClockFace &f)
     if (amiga) { bigTime(f.time); panel(402, 14, 230, 152); }
     else { atariTime(f.time); MachineShade(400, 0, 240, H); }
     clip(400, 14, 632, 166);
-    label("AL", 412, 26, f.alarm_on ? hot : dim, amiga);
+    label("AL", 412, 26, f.alarm_any ? hot : dim, amiga);
     label(f.period, 412, 48, dim, amiga);
     String day = textWidth(f.weekday.c_str(), 3) <= 138 ? f.weekday : f.short_weekday;
     label(day, 492, 26, bright, amiga, 3);
@@ -167,8 +167,8 @@ void ClockFaces_Draw(const ClockFace &f)
       label(L("NEW", "YENİ"), 428, 88, hot, amiga);
     }
     sprite(BELL, 7, 492, 94, 2, alarm);
-    label(f.ringing ? L("WAKE UP!", "UYAN!") : "ALARM", 512, 96, alarm, amiga, 2,
-          f.ringing && amiga ? 14 : 0);
+    String head = f.ringing ? String(L("WAKE UP!", "UYAN!")) : f.alarm_days;
+    label(head, 512, 96, alarm, amiga, 2, (f.ringing && amiga) || MachineTextWidth(head) > 112 ? 14 : 0);
     label(f.alarm_time, 492, 120, f.alarm_on ? hot : dim, amiga, 3);
     if (f.battery >= 0) {
       int pct = constrain(f.battery, 0, 100);
@@ -199,7 +199,7 @@ void ClockFaces_Draw(const ClockFace &f)
     }
     if (f.cursor) rect(30, 32, 16, 16, BASIC);
     MachineBlockText(f.time, (W - MachineBlockText(f.time, 0, 0, false)) / 2, 56);
-    String date = f.date, alarm = f.ringing ? f.alarm : "ALARM " + f.alarm;
+    String date = f.date, alarm = f.ringing ? f.alarm : f.alarm_days + " " + f.alarm;
     String batt = f.battery >= 0 ? "   " + String(L("BATT ", "PİL ")) + String(f.battery) + "%" : "";
     int available = W - 2 * (theme::def().border_w + 24);
     if (MachineTextWidth(date + "   " + alarm + batt) > available) batt = "";
