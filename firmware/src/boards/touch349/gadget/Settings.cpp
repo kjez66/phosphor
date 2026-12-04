@@ -23,6 +23,8 @@ struct Values {
   bool fahr = false;
   int focus = 25, short_b = 5, long_b = 15;
   int night = 0;  // night dim window, index into NIGHTS (0 = off)
+  bool sleep = false;            // screen off from sleep_from to sleep_to (minutes of the day; may wrap past midnight)
+  int sleep_from = 23 * 60, sleep_to = 7 * 60;
   String hide;    // comma list of hidden page keys
   RadioGroup groups[MAX_GROUPS];
   int n_groups = 0;
@@ -74,6 +76,10 @@ static String serialize(const Values &v)
   out += String("h24=") + (v.h24 ? "1" : "0") + "\n";
   out += String("unit=") + (v.fahr ? "f" : "c") + "\n";
   out += "night=" + String(v.night) + "\n";
+  char sleep[24];
+  snprintf(sleep, sizeof(sleep), "sleep=%d|%02d:%02d|%02d:%02d\n", v.sleep ? 1 : 0, v.sleep_from / 60, v.sleep_from % 60,
+           v.sleep_to / 60, v.sleep_to % 60);
+  out += sleep;
   out += "hide=" + v.hide + "\n";
   out += "focus=" + String(v.focus) + "\n";
   out += "short=" + String(v.short_b) + "\n";
@@ -116,6 +122,31 @@ bool parseDays(String s, uint8_t &days)
       else if (c != ',' && c != ' ') return false;
     }
   }
+  return true;
+}
+
+// "HH:MM" into minutes of the day, -1 when it does not read.
+static int parseMinutes(String hm)
+{
+  hm.trim();
+  int colon = hm.indexOf(':');
+  if (colon <= 0 || !isDigit(hm[0]) || !isDigit(hm[colon + 1])) return -1;
+  int h = hm.toInt(), m = hm.substring(colon + 1).toInt();
+  return h >= 0 && h <= 23 && m >= 0 && m <= 59 ? h * 60 + m : -1;
+}
+
+// "on|HH:MM|HH:MM" (screen off from, to) into v; false with err set when it does not read.
+static bool parseSleep(const String &val, Values &v, String &err)
+{
+  int b1 = val.indexOf('|'), b2 = b1 < 0 ? -1 : val.indexOf('|', b1 + 1);
+  int from = b2 < 0 ? -1 : parseMinutes(val.substring(b1 + 1, b2)), to = b2 < 0 ? -1 : parseMinutes(val.substring(b2 + 1));
+  if (from < 0 || to < 0) { err = "sleep line needs on|HH:MM|HH:MM"; return false; }
+  if (from == to) { err = "screen off: start and end must differ"; return false; }
+  String on = val.substring(0, b1);
+  on.trim();
+  v.sleep = on == "1" || on.equalsIgnoreCase("on");
+  v.sleep_from = from;
+  v.sleep_to = to;
   return true;
 }
 
@@ -165,6 +196,9 @@ static bool parse(const String &body, Values &v, String &err)
     else if (k == "h24") v.h24 = val.toInt() != 0;
     else if (k == "unit") v.fahr = val.startsWith("f");
     else if (k == "night") v.night = constrain(val.toInt(), 0, NIGHT_MODES - 1);
+    else if (k == "sleep") {
+      if (!parseSleep(val, v, err)) return false;
+    }
     else if (k == "hide") {
       val.trim();
       val.toLowerCase();
@@ -338,6 +372,16 @@ bool tr() { return cur.tr; }
 bool h24() { return cur.h24; }
 bool fahrenheit() { return cur.fahr; }
 int nightMode() { return cur.night; }
+bool sleepWindow(int &from_min, int &to_min)
+{
+  from_min = cur.sleep_from;
+  to_min = cur.sleep_to;
+  return cur.sleep;
+}
+bool inWindow(int minute, int from_min, int to_min)
+{
+  return from_min < to_min ? minute >= from_min && minute < to_min : minute >= from_min || minute < to_min;
+}
 // Window of each night mode as start and end minute of the day (it wraps past midnight when start > end).
 bool nightWindow(int mode, int &start_min, int &end_min)
 {

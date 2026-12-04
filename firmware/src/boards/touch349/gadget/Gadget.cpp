@@ -1256,6 +1256,39 @@ static bool night_in = false;     // inside the night window (edge detection: di
 static bool lowbatt_armed = true; // ask again only after a charge
 static bool lowbatt_dim = false;  // the user said yes: stay dim until charging
 
+// Screen off at night (settings "sleep"): inside the window the screen goes dark once nobody has touched it for
+// SLEEP_WAKE_S; a touch or a button wakes it (the board does that) and starts the minute again. A ringing alarm keeps
+// it on. When the window ends, a screen it turned off comes back on.
+static bool sleep_in = false;    // inside the window
+static bool sleep_dark = false;  // the window turned the screen off
+static uint32_t awake_ms = 0;    // the last touch, button press, or the screen coming on
+static int seen_display = -1;    // board().displayOn() at the last check
+
+static void noteActivity() { awake_ms = millis(); }
+
+static void sleepTick(const DateTime &now)
+{
+  int disp = board().displayOn();
+  if (disp < 0) return;
+  if (disp == 1 && seen_display == 0) noteActivity();  // woken: touch, button, alarm, POST /display
+  seen_display = disp;
+  int from, to;
+  if (!settings::sleepWindow(from, to) || !settings::inWindow(now.hour * 60 + now.minute, from, to)) {
+    if (sleep_dark && disp == 0) board().setDisplayOn(true);  // morning
+    sleep_in = sleep_dark = false;
+    return;
+  }
+  if (!sleep_in) {
+    sleep_in = true;
+    Serial.println("sleep: screen-off window begins");
+  }
+  if (disp == 1 && !ringing && millis() - awake_ms > settings::SLEEP_WAKE_S * 1000UL) {
+    board().setDisplayOn(false);
+    seen_display = 0;
+    sleep_dark = true;
+  }
+}
+
 static void applyDim()
 {
   board().setDim(lowbatt_dim ? LOW_BATT_DIM_PCT : night_in ? settings::NIGHT_DIM_PCT : -1);
@@ -1267,8 +1300,9 @@ static void dimTick(const DateTime &now)
   if (now.second == last_sec) return;
   last_sec = now.second;
 
+  sleepTick(now);
   int a, b, m = now.hour * 60 + now.minute;
-  bool in = settings::nightWindow(settings::nightMode(), a, b) && (a < b ? m >= a && m < b : m >= a || m < b);
+  bool in = settings::nightWindow(settings::nightMode(), a, b) && settings::inWindow(m, a, b);
   if (in != night_in) {
     night_in = in;
     if (in) {
@@ -1487,6 +1521,7 @@ static void tapTimer(int x, int y)
 
 bool Gadget_TouchDown(int x, int y)
 {
+  noteActivity();  // a touch keeps a screen woken in the screen-off window on
   if (state.mode != Mode::App || ringing || phase == Phase::Done || (banner_prompt && bannerOn())) return false;
   if (!Apps_TouchDown(x, y)) return false;
   last_touch_ms = millis();
@@ -1496,6 +1531,7 @@ bool Gadget_TouchDown(int x, int y)
 
 void Gadget_Gesture(Gesture g, int x, int y)
 {
+  noteActivity();
   last_touch_ms = millis();
   if (banner_prompt && bannerOn() && g == Gesture::Tap) {  // yes to "dim the screen?"
     banner_prompt = false;
@@ -1778,6 +1814,7 @@ void Gadget_PageSetShown(int i, bool shown)
 
 bool Gadget_ButtonPressed()
 {
+  noteActivity();
   if (phase == Phase::Done) {
     phase = Phase::Idle;
     state.dirty = true;

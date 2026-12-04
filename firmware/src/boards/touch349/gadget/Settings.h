@@ -12,7 +12,8 @@
 //   h24=1                   24-hour clock
 //   unit=c                  c | f, temperatures (and wind in mph with f)
 //   focus=25  short=5  long=15   pomodoro minutes
-//   hide=radio,snow         pages left out of the swipe ring (clock and settings cannot be hidden)
+//   sleep=1|23:00|07:00     screen off (1|0) from | to; a touch wakes it for a minute
+//   hide=radio,snow        pages left out of the swipe ring (clock and settings cannot be hidden)
 //   group=80S|80s           radio button label (up to 6 letters) | full genre name; order = button order
 //   station=0|Heart 80s|http://...   group index | name | stream URL (MP3 or AAC over HTTP/HTTPS)
 //   alarm=1|07:30|12345     on (1|0) | time | days: ISO weekdays 1 = Monday .. 7 = Sunday, or "once" (rings the next
@@ -58,6 +59,11 @@ constexpr int NIGHT_MODES = 4;
 constexpr int NIGHT_DIM_PCT = 15;
 int nightMode();
 bool nightWindow(int mode, int &start_min, int &end_min);  // false for "off"
+// Screen off at night: from_min..to_min (minutes of the day, wrapping past midnight when from > to); false when off.
+// The hours are kept while it is off. A touch wakes the screen for SLEEP_WAKE_S.
+constexpr int SLEEP_WAKE_S = 60;
+bool sleepWindow(int &from_min, int &to_min);
+bool inWindow(int minute, int from_min, int to_min);  // from inclusive, to exclusive
 String city();
 // Pages hidden from the ring, by page key ("radio", "snow", ...), as the comma list of the file.
 bool pageHidden(const char *key);

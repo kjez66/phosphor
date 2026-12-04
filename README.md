@@ -126,7 +126,7 @@ menu (in a game, from the pause or title screen).
 ![The Settings page, Amiga-style](media/screens/settings-amiga.png)
 
 The last page. Look, clock style, temperature unit, language (English or Turkish), brightness, city, auto page turn,
-holiday lights, night dimming, which pages show, help pages for every gesture, Wi-Fi (with a QR code that opens the
+holiday lights, night dimming, screen off at night, which pages show, help pages for every gesture, Wi-Fi (with a QR code that opens the
 settings page on your phone) and About (version, and a note when a newer one is out).
 
 ## Setup
@@ -151,6 +151,8 @@ V2; V1 is untested: see the note at the top) and a USB-C data cable.
      as one that rings every day.
    - **Language:** English or Turkish screen texts.
    - **Clock:** 12 or 24 hour.
+   - **Screen off at night:** the hours the screen stays dark, for example 23:00 to 07:00. A tap wakes it for 60
+     seconds, and a ringing alarm turns it on. **Settings > Screen off** on the board picks from a few common hours.
    - **Focus timer:** focus, short and long break minutes.
    - **Radio:** groups and stations. Search [Radio Browser](https://www.radio-browser.info) or paste a stream URL,
      test it on the device, reorder, delete, export the list to a file and import it again.
@@ -179,6 +181,8 @@ changes brightness (hold 5 s to forget Wi-Fi and open the setup again), RESET re
 - **`desk.local` does not open:** be on the same Wi-Fi as the board. Some Android phones cannot open `.local`: use a
   computer, or the board's IP address.
 - **A station does not play:** use Test on the settings page. MP3 and AAC streams are tested.
+- **The screen goes dark at night by itself:** that is **Screen off at night**; a tap wakes it for a minute. Change the
+  hours or switch it off on the settings page or in **Settings > Screen off**.
 - **An alarm did not ring:** check on the settings page that it is on and that today is one of its days. A one-off
   switches itself off after it rings. The board must have the right time: it sets its clock over the internet, so
   after a long time without Wi-Fi check the time on the clock page.
@@ -218,7 +222,7 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 | `POST /cmd` `name=app arg=fener\|blackjack\|runner\|level\|coin\|breathe\|score\|lamp\|close` | open an app or game, or close it |
 | `POST /text` `text=... title=... ttl=60` | show a message |
 | `GET/POST /brightness` `pct=5..100`, `GET/POST /display` `on=0\|1` | read (`GET`) or set (`POST`) the backlight and the screen |
-| `GET/POST /api/settings` | the settings as `key=value` lines; an alarm is `alarm=1\|06:30\|12345` (on, time, days `1`=Monday .. `7`=Sunday or `once`) |
+| `GET/POST /api/settings` | the settings as `key=value` lines; an alarm is `alarm=1\|06:30\|12345` (on, time, days `1`=Monday .. `7`=Sunday or `once`), screen off at night `sleep=1\|23:00\|07:00` (on, from, to) |
 | `POST /update` | firmware update, needs the `X-Token` header (see above) |
 
 Up to v2.0.2 only settings writes needed `X-Phosphor`: scripts that call `/cmd`, `/page`, `/text` and so on must now
