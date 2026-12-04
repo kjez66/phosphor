@@ -48,7 +48,18 @@ misses and the night is over.
 Up to seven genre buttons; tap one again for the next station. The dancers and the equalizer move with the music
 (hold them for another look).
 Find stations on the settings page through [Radio Browser](https://www.radio-browser.info) or paste your own stream
-(MP3 and AAC). The alarm wakes you with it.
+(MP3 and AAC). The alarms wake you with it.
+
+## Alarms
+
+Up to eight alarms, each on the days you choose: one at 06:30 on weekdays and another at 09:00 on the weekend, say,
+or a one-off for an early train that rings once and then switches itself off. Set them on the settings page: an on
+switch, the time, a button per weekday and quick picks for Mon–Fri, Sat–Sun, every day and once.
+
+The clock page shows the next alarm to ring with its days (`MON-FRI 06:30`). Tap the bell to switch it on or off, the
+hours (+1) or minutes (+5) to change it, and the days to step to the next alarm in the list. The alarm starts the radio
+and turns it up slowly; if the stream does not come, it beeps. Any touch or the BOOT/PWR button stops it, and it gives
+up by itself after 30 minutes.
 
 ## One page, four machines
 
@@ -136,6 +147,8 @@ V2; V1 is untested: see the note at the top) and a USB-C data cable.
    name from step 2, for example `http://desk.local/settings`. If the phone cannot open `.local` addresses
    (some Android phones), use the board's IP address from **Settings > Wi-Fi**. There you set:
    - **City:** search by name; weather and the time zone follow it.
+   - **Alarms:** up to eight, each with its time and days (or once). An alarm set on an earlier version comes back
+     as one that rings every day.
    - **Language:** English or Turkish screen texts.
    - **Clock:** 12 or 24 hour.
    - **Focus timer:** focus, short and long break minutes.
@@ -166,6 +179,9 @@ changes brightness (hold 5 s to forget Wi-Fi and open the setup again), RESET re
 - **`desk.local` does not open:** be on the same Wi-Fi as the board. Some Android phones cannot open `.local`: use a
   computer, or the board's IP address.
 - **A station does not play:** use Test on the settings page. MP3 and AAC streams are tested.
+- **An alarm did not ring:** check on the settings page that it is on and that today is one of its days. A one-off
+  switches itself off after it rings. The board must have the right time: it sets its clock over the internet, so
+  after a long time without Wi-Fi check the time on the clock page.
 
 ## Building it yourself
 
@@ -202,7 +218,7 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 | `POST /cmd` `name=app arg=fener\|blackjack\|runner\|level\|coin\|breathe\|score\|lamp\|close` | open an app or game, or close it |
 | `POST /text` `text=... title=... ttl=60` | show a message |
 | `GET/POST /brightness` `pct=5..100`, `GET/POST /display` `on=0\|1` | read (`GET`) or set (`POST`) the backlight and the screen |
-| `GET/POST /api/settings` | the settings as `key=value` lines |
+| `GET/POST /api/settings` | the settings as `key=value` lines; an alarm is `alarm=1\|06:30\|12345` (on, time, days `1`=Monday .. `7`=Sunday or `once`) |
 | `POST /update` | firmware update, needs the `X-Token` header (see above) |
 
 Up to v2.0.2 only settings writes needed `X-Phosphor`: scripts that call `/cmd`, `/page`, `/text` and so on must now
