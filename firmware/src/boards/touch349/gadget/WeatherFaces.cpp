@@ -189,6 +189,16 @@ void WeatherFaces_Draw(const WeatherFace &f)
     rect(rx, 148, 6, 2, WHITE); rect(rx, 152, 6, 2, WHITE);
     rect(rx, 148, 2, 6, WHITE); rect(rx + 4, 148, 2, 6, WHITE);
   }
+  if (f.time.length()) {
+    // The time in the top right corner, last so the sky picture and its rain or snow pass behind it: a black panel
+    // with a 2 px rim in the theme's second color, like the machine's own boxes, the digits in white.
+    const int p = 2, tw = textWidth(f.time.c_str(), p), th = style().font->h * p;
+    const int x = W - 16 - tw, y = 10;
+    const int bx = x - 10, by = y - 6, bw = tw + 20, bh = th + 12;
+    rect(bx, by, bw, bh, secondary);
+    rect(bx + 2, by + 2, bw - 4, bh - 4, 0);
+    text(f.time.c_str(), x, y, p, { WHITE });
+  }
   setStyle(saved);
 }
 #endif

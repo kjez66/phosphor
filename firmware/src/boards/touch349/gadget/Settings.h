@@ -15,6 +15,8 @@
 //   sleep=1|23:00|07:00     screen off (1|0) from | to; a touch wakes it for a minute
 //   flip=1                  face down: alarm and radio stop, screen off
 //   hide=radio,snow        pages left out of the swipe ring (clock and settings cannot be hidden)
+//   auto=clock,radio,weather  pages the auto page setting turns through (radio only while it plays)
+//   fx=roll                 how auto page changes pages: roll | fade | slide | off (a swipe always slides)
 //   group=80S|80s           radio button label (up to 6 letters) | full genre name; order = button order
 //   station=0|Heart 80s|http://...   group index | name | stream URL (MP3 or AAC over HTTP/HTTPS)
 //   alarm=1|07:30|12345     on (1|0) | time | days: ISO weekdays 1 = Monday .. 7 = Sunday, or "once" (rings the next
@@ -22,6 +24,7 @@
 //                           Also "daily", "weekdays", "weekend". A body without any alarm line leaves them as they are.
 
 #include <Arduino.h>
+#include "../../../core/Board.h"
 
 struct RadioGroup {
   String key;   // on the preset button
@@ -71,6 +74,11 @@ String city();
 // Pages hidden from the ring, by page key ("radio", "snow", ...), as the comma list of the file.
 bool pageHidden(const char *key);
 String hiddenPages();
+// Pages the auto page setting turns through, by page key, as the comma list of the file.
+bool pageAuto(const char *key);
+// The auto page transition, and its name in the file.
+PageFx autoFx();
+const char *autoFxKey();
 float lat();
 float lon();
 int focusMin();

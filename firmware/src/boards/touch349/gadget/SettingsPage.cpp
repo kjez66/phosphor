@@ -129,6 +129,14 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
   </section>
 
   <section>
+    <h2 id="t-auto">Auto page</h2>
+    <p class="hint" id="t-auto-hint" style="margin:0 0 12px">Pages the device turns through by itself. The radio joins only while it plays. Switch it on and pick how often on the device: Settings &gt; Auto page.</p>
+    <div class="pages" id="autos"></div>
+    <div style="margin-top:14px"><label id="t-fx">Page effect</label>
+      <div class="seg" id="fx"><button data-v="roll">Roll</button><button data-v="fade">Fade</button><button data-v="slide">Slide</button><button data-v="off">Off</button></div></div>
+  </section>
+
+  <section>
     <h2 id="t-pomo">Focus timer (minutes)</h2>
     <div class="grid3">
       <div><label id="t-focus">Focus</label><input id="focus" type="number" min="1" max="180"></div>
@@ -174,14 +182,14 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
 
 <script>
 const $ = s => document.querySelector(s);
-let S = { city: '', lat: 0, lon: 0, lang: 'en', h24: '1', unit: 'c', night: '0', sleep: '0|23:00|07:00', hide: '', focus: 25, short: 5, long: 15, groups: [], stations: [], alarms: [] };
+let S = { city: '', lat: 0, lon: 0, lang: 'en', h24: '1', unit: 'c', night: '0', sleep: '0|23:00|07:00', hide: '', auto: 'clock,radio,weather', fx: 'roll', focus: 25, short: 5, long: 15, groups: [], stations: [], alarms: [] };
 
 const TR = {
   't-title': 'Ayarlar', 't-sub': 'Kaydet’e basınca cihazda hemen geçerli olur.', 't-loc': 'Konum', 't-now': 'Hava ve saat:',
   't-alarms': 'Alarmlar', 't-alarms-hint': 'Her alarm seçtiğin günlerde radyoyla çalar. Gün seçilmezse bir kez çalar, sonra kendini kapatır. En çok 8.',
   't-disp': 'Ekran', 't-sleep': 'Gece ekran kapalı', 't-flip': 'Ters çevirince', 't-flip-what': 'Sessiz ve karanlık',
   't-flip-hint': 'Yüzü aşağı: cihazı camı üstüne yatırınca çalan alarm ve radyo durur, ekran kararır. Ekran için geri çevir.',
-  't-sleep-hint': 'Ekran bu saatler arasında kararır. Dokununca 60 saniye açılır; çalan alarm ekranı açar.', 't-lang': 'Dil', 't-clock': 'Saat', 't-unit': 'Sıcaklık', 't-night': 'Gece kısma (ekran %15)', 't-pages': 'Sayfalar', 't-pages-hint': 'Cihazda kaydırarak gezdiğin sayfalar. İstemediklerinin işaretini kaldır; saat ve bu ayar sayfası hep kalır.', 't-pomo': 'Odak sayacı (dakika)', 't-focus': 'Odak',
+  't-sleep-hint': 'Ekran bu saatler arasında kararır. Dokununca 60 saniye açılır; çalan alarm ekranı açar.', 't-lang': 'Dil', 't-clock': 'Saat', 't-unit': 'Sıcaklık', 't-night': 'Gece kısma (ekran %15)', 't-auto': 'Otomatik sayfa', 't-fx': 'Geçiş efekti', 't-auto-hint': 'Cihazın kendiliğinden geçtiği sayfalar. Radyo sadece çalarken katılır. Açmak ve sıklığını seçmek için cihazda: Ayarlar > Oto sayfa.', 't-pages': 'Sayfalar', 't-pages-hint': 'Cihazda kaydırarak gezdiğin sayfalar. İstemediklerinin işaretini kaldır; saat ve bu ayar sayfası hep kalır.', 't-pomo': 'Odak sayacı (dakika)', 't-focus': 'Odak',
   't-short': 'Kısa mola', 't-long': 'Uzun mola', 't-radio': 'Radyo',
   't-radio-hint': 'Her grup radyo ekranında bir buton (en çok 7). Aynı butona tekrar dokununca gruptaki sonraki istasyona geçer.',
   't-st-name': 'Ad (16 harf)', 't-into': 'Eklenecek grup', 't-codec': 'Cihaz sadece MP3 ve AAC yayınları çalar. ? işaretli istasyonlar biçimini bildirmiyor: önce deneyin.'
@@ -252,7 +260,7 @@ function renderAlarms() {
 }
 function serialize() {
   const from = $('#sleep-from').value || '23:00', to = $('#sleep-to').value || '07:00';
-  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nsleep=${$('#sleep-on').checked ? 1 : 0}|${from}|${to}\nflip=${$('#flip').checked ? 1 : 0}\nhide=${S.hide || ''}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\n`;
+  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nsleep=${$('#sleep-on').checked ? 1 : 0}|${from}|${to}\nflip=${$('#flip').checked ? 1 : 0}\nhide=${S.hide || ''}\nauto=${S.auto || ''}\nfx=${S.fx || 'roll'}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\n`;
   S.groups.forEach(g => t += `group=${g.key}|${g.name}\n`);
   S.stations.forEach(s => t += `station=${s.g}|${s.name}|${s.url}\n`);
   if (!S.alarms.length) t += 'alarm=\n';
@@ -285,7 +293,9 @@ function render() {
   seg('h24', String(S.h24), v => { S.h24 = v; render(); dirty(); });
   seg('unit', S.unit || 'c', v => { S.unit = v; render(); dirty(); });
   seg('night', String(S.night || '0'), v => { S.night = v; render(); dirty(); });
+  seg('fx', S.fx || 'roll', v => { S.fx = v; render(); dirty(); });
   renderPages();
+  renderAutos();
   texts();
   renderAlarms();
   const box = $('#groups'); box.innerHTML = '';
@@ -330,6 +340,22 @@ function renderPages() {
     c.onchange = () => {
       c.checked ? hidden.delete(key) : hidden.add(key);
       S.hide = PAGES.filter(p => hidden.has(p[0])).map(p => p[0]).join(',');
+      l.className = c.checked ? '' : 'off'; dirty();
+    };
+    l.append(c, S.lang === 'tr' ? tr : en);
+    box.appendChild(l);
+  });
+}
+function renderAutos() {
+  const on = new Set((S.auto || '').split(',').filter(Boolean)), box = $('#autos');
+  box.innerHTML = '';
+  PAGES.filter(p => !['tools', 'play', 'settings'].includes(p[0])).forEach(([key, en, tr]) => {
+    const l = document.createElement('label'), c = document.createElement('input');
+    c.type = 'checkbox'; c.checked = on.has(key);
+    l.className = c.checked ? '' : 'off';
+    c.onchange = () => {
+      c.checked ? on.add(key) : on.delete(key);
+      S.auto = PAGES.filter(p => on.has(p[0])).map(p => p[0]).join(',');
       l.className = c.checked ? '' : 'off'; dirty();
     };
     l.append(c, S.lang === 'tr' ? tr : en);

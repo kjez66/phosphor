@@ -155,6 +155,10 @@ V2; V1 is untested: see the note at the top) and a USB-C data cable.
      seconds, and a ringing alarm turns it on. **Settings > Screen off** on the board picks from a few common hours.
    - **Face down:** lay the board on its glass and a ringing alarm and the radio stop and the screen goes dark; turn
      it up again and the screen comes back. On by default; switch it off here or in **Settings > Face down**.
+   - **Auto page:** the pages the board turns through by itself (clock, radio and weather to start with; the radio
+     only while it plays). Switch auto page on and pick how often (15 s to 15 min) on the board, under
+     **Settings > Auto page**; it rests during night dim. **Page effect** picks how it changes pages: roll (the new
+     page drops from the top), fade, slide or off. A swipe always slides.
    - **Focus timer:** focus, short and long break minutes.
    - **Radio:** groups and stations. Search [Radio Browser](https://www.radio-browser.info) or paste a stream URL,
      test it on the device, reorder, delete, export the list to a file and import it again.

@@ -99,6 +99,7 @@ void Touch349Board::begin()
   canvas_ = (uint16_t *)ps_calloc((size_t)WIDTH * HEIGHT, sizeof(uint16_t));
   scratch_ = (uint16_t *)ps_malloc((size_t)WIDTH * HEIGHT * sizeof(uint16_t));
   anim_ = (uint16_t *)ps_malloc((size_t)WIDTH * HEIGHT * sizeof(uint16_t));
+  prev_ = (uint16_t *)ps_malloc((size_t)WIDTH * HEIGHT * sizeof(uint16_t));  // no slide without it, nothing else
   for (auto &buf : dma_) {
     buf = (uint16_t *)heap_caps_malloc(NATIVE_W * CHUNK_ROWS * sizeof(uint16_t), MALLOC_CAP_DMA);
   }
@@ -472,6 +473,59 @@ void Touch349Board::unfold(const uint16_t *to)
   }
 }
 
+#define SLIDE_FRAMES 9   // at ANIM_PUSH_MS: about 0.2 s, quick like the swipe it follows
+#define ROLL_FRAMES 14   // about 0.3 s
+#define FADE_FRAMES 14   // about 0.3 s
+
+static float easeInOutCubic(float t)
+{
+  return t < 0.5f ? 4 * t * t * t : 1 - powf(-2 * t + 2, 3) / 2;
+}
+
+void Touch349Board::pageTransition(PageFx fx)
+{
+  if (fx == PageFx::None || !prev_ || !anim_ || !shown_ || !display_on_ || unfold_next_) {
+    page_fx_ = PageFx::None;
+    return;
+  }
+  memcpy(prev_, shown_, frameBytes());  // shown_ is the canvas the next page draws over: keep the old one
+  page_fx_ = fx;
+}
+
+// Slide: both pages side by side, moving together. Roll: the new page comes down from the top and pushes the old one
+// out at the bottom. Fade: the old page melts into the new one.
+void Touch349Board::transition(const uint16_t *to)
+{
+  const PageFx fx = page_fx_;
+  const int frames = fx == PageFx::Roll ? ROLL_FRAMES : fx == PageFx::Fade ? FADE_FRAMES : SLIDE_FRAMES;
+  for (int f = 1; f < frames; f++) {
+    float e = easeInOutCubic((float)f / frames);
+    if (fx == PageFx::Fade) {
+      int w = (int)lroundf(256 * e);
+      for (int i = 0; i < WIDTH * HEIGHT; i++) anim_[i] = mix565(prev_[i], to[i], w);
+    } else if (fx == PageFx::Roll) {
+      int off = (int)lroundf(HEIGHT * e);  // rows of the new page showing, at the top
+      memcpy(anim_, to + (HEIGHT - off) * WIDTH, off * WIDTH * sizeof(uint16_t));
+      memcpy(anim_ + off * WIDTH, prev_, (HEIGHT - off) * WIDTH * sizeof(uint16_t));
+    } else {
+      int off = (int)lroundf(WIDTH * e);
+      for (int y = 0; y < HEIGHT; y++) {
+        uint16_t *row = anim_ + y * WIDTH;
+        const uint16_t *a = prev_ + y * WIDTH, *b = to + y * WIDTH;
+        if (fx == PageFx::SlideNext) {  // everything moves left
+          memcpy(row, a + off, (WIDTH - off) * sizeof(uint16_t));
+          memcpy(row + WIDTH - off, b, off * sizeof(uint16_t));
+        } else {                        // everything moves right
+          memcpy(row, b + WIDTH - off, off * sizeof(uint16_t));
+          memcpy(row + off, a, (WIDTH - off) * sizeof(uint16_t));
+        }
+      }
+    }
+    pushAnim(anim_);
+  }
+}
+
+
 void Touch349Board::show(const uint16_t *landscape)
 {
   if (!landscape) {
@@ -483,13 +537,17 @@ void Touch349Board::show(const uint16_t *landscape)
     out = scratch_;
   }
   if (!display_on_) {
+    page_fx_ = PageFx::None;
     return;
   }
   if (unfold_next_ && anim_) {
     unfold(out);
   } else if (unfold_next_) {
     setDuty(lightPct());
+  } else if (page_fx_ != PageFx::None) {
+    transition(out);
   }
+  page_fx_ = PageFx::None;
   unfold_next_ = false;
   push(out);
   shown_ = out;
