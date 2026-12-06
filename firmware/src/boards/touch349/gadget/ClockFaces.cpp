@@ -75,7 +75,9 @@ void bigTime(const String &s)
 {
   const Font &font = AMIGA_FONT;
   int sx = 11, y = 24;
-  // Three passes over the whole mask: shadows must not cover adjacent glyphs.
+  // Three passes over the whole mask: shadows must not cover adjacent glyphs. The outline is thick because the lower
+  // chrome bands are the sunset's own pinks and purples: without it the digits melt into the sky.
+  const int ol = 4, sh = 6;  // outline width, shadow offset
   auto draw = [&](int pass) {
     int x = 20;
     for (unsigned i = 0; i < s.length(); i++) {
@@ -88,8 +90,8 @@ void bigTime(const String &s)
           if (!(bits & (0x80 >> c))) continue;
           int xx = gx + c * sx, yy = y + r * 124 / 7;
           int sy = (r + 1) * 124 / 7 - r * 124 / 7;
-          if (pass == 0) rect(xx + 6, yy + 6, sx, sy, rgb(17, 0, 34));
-          else if (pass == 1) rect(xx - 2, yy - 2, sx + 4, sy + 4, 0);
+          if (pass == 0) rect(xx + sh - ol, yy + sh - ol, sx + 2 * ol, sy + 2 * ol, rgb(17, 0, 34));
+          else if (pass == 1) rect(xx - ol, yy - ol, sx + 2 * ol, sy + 2 * ol, 0);
           else for (int j = 0; j < sy; j += 2) {
             int row = (yy + j - y) / 2;
             rect(xx, yy + j, sx, min(2, sy - j), CHROME[min(row * 36 / 62, 35)]);
