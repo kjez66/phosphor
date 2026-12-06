@@ -60,11 +60,17 @@ class Touch349Board : public Board {
   DateTime now() override;
   void setTime(const DateTime &t) override;
   Sensors readSensors() override;
-  bool keyDown() override;
+  void pollInput() override;
+  // The speaker belongs to the radio (gadget/Radio.h): beeps mix into the stream, the level is the radio volume.
+  bool hasSpeaker() const override { return true; }
+  void beep(int hz, int ms) override;
+  int volume() const override;
+  void setVolume(int pct) override;
   void setBrightness(int pct, bool show_level = true) override;
   int brightness() const override { return brightness_pct_; }
   void setDim(int pct) override;
   int dimLevel() const override { return dim_pct_; }
+  void pageTransition(PageFx fx) override;
   void setDisplayOn(bool on) override;
   int displayOn() const override { return display_on_ ? 1 : 0; }
   bool snapshot(uint8_t *out) override;
@@ -102,6 +108,8 @@ class Touch349Board : public Board {
   // Power off/on transitions (an old CRT: the picture squeezes into a line, the line into a dot).
   void collapse(const uint16_t *from);
   void unfold(const uint16_t *to);
+  // Page change: from the old picture (prev_) to the new one, in page_fx_.
+  void transition(const uint16_t *to);
   // The level overlay over a dimmed copy of the picture, into scratch_ (Touch349Ui.cpp).
   void drawLevelOverlay(const uint16_t *under);
   // Rotates a WIDTH x HEIGHT RGB565 image into the native panel and sends it.
@@ -124,6 +132,8 @@ class Touch349Board : public Board {
   uint16_t *canvas_ = nullptr;  // pages drawn on the board, PSRAM
   uint16_t *scratch_ = nullptr; // picture with the overlay on it, PSRAM
   uint16_t *anim_ = nullptr;    // transition frames, PSRAM
+  uint16_t *prev_ = nullptr;    // the page before a page change, for the slide, PSRAM
+  PageFx page_fx_ = PageFx::None;  // a transition waiting for the next picture
   const uint16_t *shown_ = nullptr;  // what the panel shows now (for /screen and the power-off transition)
   U8g2Canvas page_;
 

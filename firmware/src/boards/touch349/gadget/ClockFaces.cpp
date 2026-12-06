@@ -75,7 +75,9 @@ void bigTime(const String &s)
 {
   const Font &font = AMIGA_FONT;
   int sx = 11, y = 24;
-  // Three passes over the whole mask: shadows must not cover adjacent glyphs.
+  // Three passes over the whole mask: shadows must not cover adjacent glyphs. The outline is thick because the lower
+  // chrome bands are the sunset's own pinks and purples: without it the digits melt into the sky.
+  const int ol = 4, sh = 6;  // outline width, shadow offset
   auto draw = [&](int pass) {
     int x = 20;
     for (unsigned i = 0; i < s.length(); i++) {
@@ -88,8 +90,8 @@ void bigTime(const String &s)
           if (!(bits & (0x80 >> c))) continue;
           int xx = gx + c * sx, yy = y + r * 124 / 7;
           int sy = (r + 1) * 124 / 7 - r * 124 / 7;
-          if (pass == 0) rect(xx + 6, yy + 6, sx, sy, rgb(17, 0, 34));
-          else if (pass == 1) rect(xx - 2, yy - 2, sx + 4, sy + 4, 0);
+          if (pass == 0) rect(xx + sh - ol, yy + sh - ol, sx + 2 * ol, sy + 2 * ol, rgb(17, 0, 34));
+          else if (pass == 1) rect(xx - ol, yy - ol, sx + 2 * ol, sy + 2 * ol, 0);
           else for (int j = 0; j < sy; j += 2) {
             int row = (yy + j - y) / 2;
             rect(xx, yy + j, sx, min(2, sy - j), CHROME[min(row * 36 / 62, 35)]);
@@ -154,7 +156,7 @@ void ClockFaces_Draw(const ClockFace &f)
     if (amiga) { bigTime(f.time); panel(402, 14, 230, 152); }
     else { atariTime(f.time); MachineShade(400, 0, 240, H); }
     clip(400, 14, 632, 166);
-    label("AL", 412, 26, f.alarm_on ? hot : dim, amiga);
+    label("AL", 412, 26, f.alarm_any ? hot : dim, amiga);
     label(f.period, 412, 48, dim, amiga);
     String day = textWidth(f.weekday.c_str(), 3) <= 138 ? f.weekday : f.short_weekday;
     label(day, 492, 26, bright, amiga, 3);
@@ -167,8 +169,8 @@ void ClockFaces_Draw(const ClockFace &f)
       label(L("NEW", "YENİ"), 428, 88, hot, amiga);
     }
     sprite(BELL, 7, 492, 94, 2, alarm);
-    label(f.ringing ? L("WAKE UP!", "UYAN!") : "ALARM", 512, 96, alarm, amiga, 2,
-          f.ringing && amiga ? 14 : 0);
+    String head = f.ringing ? String(L("WAKE UP!", "UYAN!")) : f.alarm_days;
+    label(head, 512, 96, alarm, amiga, 2, (f.ringing && amiga) || MachineTextWidth(head) > 112 ? 14 : 0);
     label(f.alarm_time, 492, 120, f.alarm_on ? hot : dim, amiga, 3);
     if (f.battery >= 0) {
       int pct = constrain(f.battery, 0, 100);
@@ -199,7 +201,7 @@ void ClockFaces_Draw(const ClockFace &f)
     }
     if (f.cursor) rect(30, 32, 16, 16, BASIC);
     MachineBlockText(f.time, (W - MachineBlockText(f.time, 0, 0, false)) / 2, 56);
-    String date = f.date, alarm = f.ringing ? f.alarm : "ALARM " + f.alarm;
+    String date = f.date, alarm = f.ringing ? f.alarm : f.alarm_days + " " + f.alarm;
     String batt = f.battery >= 0 ? "   " + String(L("BATT ", "PİL ")) + String(f.battery) + "%" : "";
     int available = W - 2 * (theme::def().border_w + 24);
     if (MachineTextWidth(date + "   " + alarm + batt) > available) batt = "";
