@@ -22,9 +22,12 @@ struct WeatherNow {
   int wind = 0;  // km/h
   bool day = true;
   Sky sky = Sky::Unknown;
+  float pressure = 0;  // sea-level pressure in hPa, 0 = not known (Weather_PressureText gives it in the unit on screen)
+  int8_t trend = 0;    // over the last 3 hours: -2 falling fast, -1 falling, 0 steady, 1 rising, 2 rising fast
   WeatherDay next[3];
 };
 
 void Weather_Begin();
 WeatherNow Weather_Get();
 const char *Weather_SkyName(Sky s);  // Turkish, upper case
+String Weather_PressureText(const WeatherNow &w);  // "1013" (hPa), or "29.92" (inHg) with °F

@@ -93,7 +93,7 @@ The other pages, shown here in the VFD look:
 | | |
 |---|---|
 | ![Clock](media/clock.gif) | **Clock.** Big segment digits, date, battery, 12 or 24 hour. Alarms: up to 8, each on the weekdays you pick (say 06:30 Mon-Fri and 09:00 Sat-Sun) or once, set on the web settings page. The clock shows the next one: tap the bell to switch it on or off, the alarm hours (+1) or minutes (+5) to change it, its days to see the next alarm. It wakes you with the radio. |
-| ![Weather](media/weather.gif) | **Weather.** Now and the next three days for your city ([Open-Meteo](https://open-meteo.com), no key). Tap for the days after. |
+| ![Weather](media/weather.gif) | **Weather.** Now and the next three days for your city ([Open-Meteo](https://open-meteo.com), no key). The town sits top left; under the time, the air pressure (hPa, or inHg with °F) and an arrow for its last 3 hours: up, down, steady, or a double chevron for a fast change. Tap for the days after. |
 | ![Timer](media/timer.gif) | **Timer.** Add or remove 1, 5 or 10 minutes by touch, up to 99; it rings at the end. |
 | ![Study](media/study.gif) | **Focus timer.** Pomodoro rounds in a little study room. |
 
