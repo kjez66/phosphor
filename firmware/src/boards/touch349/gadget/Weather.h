@@ -19,7 +19,7 @@ struct WeatherNow {
   uint32_t fetched_ms = 0;
   int temp = 0;
   int humidity = 0;
-  int wind = 0;  // km/h
+  int wind = 0;  // m/s, mph with °F
   bool day = true;
   Sky sky = Sky::Unknown;
   float pressure = 0;  // sea-level pressure in hPa, 0 = not known (Weather_PressureText gives it in the unit on screen)

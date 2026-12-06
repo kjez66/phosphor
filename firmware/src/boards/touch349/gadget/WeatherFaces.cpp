@@ -202,7 +202,7 @@ void WeatherFaces_Draw(const WeatherFace &f)
   } else {
     reading(f.condition, 20, 126, 2, WHITE);
     if (f.weather.valid) reading(hum + "  " + String(f.weather.wind) +
-      (settings::fahrenheit() ? " MPH" : L(" KM/H", " KM/SA")), 20, 150, 2, secondary);
+      (settings::fahrenheit() ? " MPH" : " M/S"), 20, 150, 2, secondary);
   }
   for (int i = 0; i < 3; i++) {
     const WeatherDay &d = f.weather.next[i];

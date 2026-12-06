@@ -14,7 +14,7 @@ static String weatherUrl()
          "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code,is_day,pressure_msl"
          "&hourly=pressure_msl&past_hours=3&forecast_hours=1"  // the pressure 3 hours ago, for the trend
          "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=4" +
-         (settings::fahrenheit() ? "&temperature_unit=fahrenheit&wind_speed_unit=mph" : "");
+         (settings::fahrenheit() ? "&temperature_unit=fahrenheit&wind_speed_unit=mph" : "&wind_speed_unit=ms");
 }  // pressure always comes in hPa: Weather_PressureText converts it for °F
 #define REFRESH_MS (20 * 60 * 1000UL)
 #define RETRY_MS (60 * 1000UL)
