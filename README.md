@@ -135,7 +135,8 @@ menu (in a game, from the pause or title screen).
 
 ![The Settings page, Amiga-style](media/screens/settings-amiga.png)
 
-The last page. Look, clock style, temperature unit, language (English or Turkish), brightness, city, auto page turn,
+The last page. Look, clock style, clock face (in a build with your own font, see
+[A clock face in your own font](#a-clock-face-in-your-own-font)), temperature unit, language (English or Turkish), brightness, city, auto page turn,
 holiday lights, night dimming, screen off at night, face down, which pages show, help pages for every gesture, Wi-Fi (with a QR code that opens the
 settings page on your phone) and About (version, and a note when a newer one is out).
 
@@ -227,6 +228,30 @@ once over USB, then `./build.sh desk.local`. Without a token, Wi-Fi updates are 
 
 Every push to `main` is built by GitHub Actions and published to the installer page; tags (`v2.0.0`) become releases.
 
+### A clock face in your own font
+
+The clock page can show the time in a TrueType or OpenType font of your choice, with smooth edges and a color
+gradient. Make the face from the font with Node.js, then build as usual:
+
+```bash
+cd tools/fontface && npm install && cd ../..
+node tools/fontface/make_face.mjs path/to/font.ttf --name "MY FONT"
+```
+
+This writes `firmware/src/boards/touch349/gadget/FontFaceData.h` (about 60 KB of flash). The file is in `.gitignore`,
+because many fonts are licensed for personal use only. Choose the face under **Settings > Clock face** on the board, or
+under Display on the web settings page. Both offer it only in a build that has the file. A build without it works as
+before.
+
+Options:
+- **Colors:** `--bg`, `--top`, `--mid`, `--low` (the digits' gradient, from top to bottom), `--glow` (the thin ring
+  round the digits) and `--dim` (what is switched off). All are `#rrggbb`.
+- **Sizes:** `--big`, `--alarm` and `--text` set the cap height in pixels.
+- **Letters:** `--lower` draws the letters with the font's lower-case glyphs. Some display fonts keep their plain
+  alphabet there and put logos on the capitals.
+
+Letters the font lacks (such as `Ğ`, `İ`, `Ş`) are drawn with their base letter.
+
 ## HTTP API
 
 The main endpoints, plain HTTP on your local network (`GET /status` also tells you the board's IP address). Every
@@ -244,7 +269,7 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 | `POST /cmd` `name=app arg=fener\|blackjack\|runner\|level\|coin\|breathe\|score\|lamp\|close` | open an app or game, or close it |
 | `POST /text` `text=... title=... ttl=60` | show a message |
 | `GET/POST /brightness` `pct=5..100`, `GET/POST /display` `on=0\|1` | read (`GET`) or set (`POST`) the backlight and the screen |
-| `GET/POST /api/settings` | the settings as `key=value` lines; an alarm is `alarm=1\|06:30\|12345` (on, time, days `1`=Monday .. `7`=Sunday or `once`), screen off at night `sleep=1\|23:00\|07:00` (on, from, to), face down silences `flip=1` |
+| `GET/POST /api/settings` | the settings as `key=value` lines; an alarm is `alarm=1\|06:30\|12345` (on, time, days `1`=Monday .. `7`=Sunday or `once`), screen off at night `sleep=1\|23:00\|07:00` (on, from, to), face down silences `flip=1`, the clock in your own font `face=font` (`theme` for the look's own; a build with the font also lists a read-only `facename=`) |
 | `POST /update` | firmware update, needs the `X-Token` header (see above) |
 
 Up to v2.0.2 only settings writes needed `X-Phosphor`: scripts that call `/cmd`, `/page`, `/text` and so on must now

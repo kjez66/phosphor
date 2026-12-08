@@ -17,6 +17,7 @@
 //   hide=radio,snow        pages left out of the swipe ring (clock and settings cannot be hidden)
 //   auto=clock,radio,weather  pages the auto page setting turns through (radio only while it plays)
 //   fx=roll                 how auto page changes pages: roll | fade | slide | off (a swipe always slides)
+//   face=theme              the clock page: theme (the look's own) | font (the font face, FontFace.h, if built in)
 //   group=80S|80s           radio button label (up to 6 letters) | full genre name; order = button order
 //   station=0|Heart 80s|http://...   group index | name | stream URL (MP3 or AAC over HTTP/HTTPS)
 //   alarm=1|07:30|12345     on (1|0) | time | days: ISO weekdays 1 = Monday .. 7 = Sunday, or "once" (rings the next
@@ -79,6 +80,8 @@ bool pageAuto(const char *key);
 // The auto page transition, and its name in the file.
 PageFx autoFx();
 const char *autoFxKey();
+// The clock page in the font face: set to "font" and the build has the font (FontFace_Available).
+bool fontFace();
 float lat();
 float lon();
 int focusMin();

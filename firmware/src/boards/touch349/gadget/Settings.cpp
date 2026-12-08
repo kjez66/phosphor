@@ -7,6 +7,7 @@
 #include <esp_partition.h>
 #include <memory>
 #include <new>
+#include "FontFace.h"
 #include "Stations.h"
 #include "../../../core/net.h"
 
@@ -29,6 +30,7 @@ struct Values {
   String hide;    // comma list of hidden page keys
   String autos = "clock,radio,weather";  // comma list of the pages auto page turns through
   PageFx fx = PageFx::Roll;  // auto page transition
+  bool font_face = false;    // the clock page in the font face (FontFace.h), when the build has one
   RadioGroup groups[MAX_GROUPS];
   int n_groups = 0;
   RadioStation stations[MAX_STATIONS];
@@ -97,6 +99,9 @@ static String serialize(const Values &v)
   out += "hide=" + v.hide + "\n";
   out += "auto=" + v.autos + "\n";
   out += String("fx=") + fxKey(v.fx) + "\n";
+  out += String("face=") + (v.font_face ? "font" : "theme") + "\n";
+  // Read only (parse skips it): tells the settings page that this build has a font face, and its name.
+  if (FontFace_Available()) out += String("facename=") + FontFace_Name() + "\n";
   out += "focus=" + String(v.focus) + "\n";
   out += "short=" + String(v.short_b) + "\n";
   out += "long=" + String(v.long_b) + "\n";
@@ -213,6 +218,10 @@ static bool parse(const String &body, Values &v, String &err)
     else if (k == "unit") v.fahr = val.startsWith("f");
     else if (k == "night") v.night = constrain(val.toInt(), 0, NIGHT_MODES - 1);
     else if (k == "flip") v.flip = val.toInt() != 0;
+    else if (k == "face") {
+      val.trim();
+      v.font_face = val == "font";  // kept even in a build without the font: the next build with it shows it again
+    }
     else if (k == "sleep") {
       if (!parseSleep(val, v, err)) return false;
     }
@@ -435,6 +444,7 @@ bool pageHidden(const char *key) { return listHas(cur.hide, key); }
 bool pageAuto(const char *key) { return listHas(cur.autos, key); }
 PageFx autoFx() { return cur.fx; }
 const char *autoFxKey() { return fxKey(cur.fx); }
+bool fontFace() { return cur.font_face && FontFace_Available(); }
 float lat() { return cur.lat; }
 float lon() { return cur.lon; }
 int focusMin() { return cur.focus; }

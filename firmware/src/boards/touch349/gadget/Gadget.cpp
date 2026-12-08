@@ -2,6 +2,7 @@
 
 #include "Gadget.h"
 #include "ClockFaces.h"
+#include "FontFace.h"
 #include "TimerFaces.h"
 #include "Apps.h"
 #include "RetroScene.h"
@@ -579,22 +580,31 @@ static void drawSecondDot(int second)
   rect(x - 4, y - 4, 8, 8, HOT);
 }
 
+// What the drawn clock faces (the machine themes' and the font face) show.
+static ClockFace clockFace(const DateTime &now)
+{
+  int wd = weekday(now.year, now.month, now.day);
+  String date = String(now.day) + " " + monthName(now.month);
+  AlarmView al = alarmView(now);
+  return { hhmm(now), String(weekdayName(wd)) + " " + date,
+           String(weekdayName(wd, true)) + " " + String(now.day) + " " + monthTitle(now.month),
+           ringing ? String(L("WAKE UP!", "UYAN!")) : al.time,
+           al.lit, ringing, now.second % 2 == 0, state.batt_pct, state.charging,
+           String(weekdayName(wd, true)), String(weekdayName(wd)), date,
+           settings::h24() ? "24H" : now.hour < 12 ? "AM" : "PM",
+           al.time, al.on, now.second,
+           UpdateCheck_Newer(), al.days, al.any_on };
+}
+
 static void drawClock(const DateTime &now)
 {
+  if (settings::fontFace()) {
+    FontFace_Draw(clockFace(now));
+    return;
+  }
   if (theme::current() != theme::VFD) {
     if (theme::current() == theme::C64 || !RetroWorld_Draw()) clear();
-    int wd = weekday(now.year, now.month, now.day);
-    String date = String(now.day) + " " + monthName(now.month);
-    AlarmView al = alarmView(now);
-    ClockFace face = { hhmm(now), String(weekdayName(wd)) + " " + date,
-                       String(weekdayName(wd, true)) + " " + String(now.day) + " " + monthTitle(now.month),
-                       ringing ? String(L("WAKE UP!", "UYAN!")) : al.time,
-                       al.lit, ringing, now.second % 2 == 0, state.batt_pct, state.charging,
-                       String(weekdayName(wd, true)), String(weekdayName(wd)), date,
-                       settings::h24() ? "24H" : now.hour < 12 ? "AM" : "PM",
-                       al.time, al.on, now.second,
-                       UpdateCheck_Newer(), al.days, al.any_on };
-    ClockFaces_Draw(face);
+    ClockFaces_Draw(clockFace(now));
     return;
   }
   clear();
@@ -1510,7 +1520,7 @@ static uint32_t frameMsBase(Mode m)
 {
   if (volume_shown_ms && millis() - volume_shown_ms < VOLUME_SHOW_MS + 100) return 100;
   switch (m) {
-    case Mode::Clock: return theme::current() == theme::C64 ? 50 : ringing ? 150 : 500;
+    case Mode::Clock: return theme::current() == theme::C64 && !settings::fontFace() ? 50 : ringing ? 150 : 500;
     case Mode::Radio: return 50;
     case Mode::Weather: return 60;
     case Mode::Aquarium: return 50;

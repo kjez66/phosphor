@@ -108,6 +108,8 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
         <div class="seg" id="lang"><button data-v="en">English</button><button data-v="tr">Türkçe</button></div></div>
       <div class="shrink"><label id="t-clock">Clock</label>
         <div class="seg" id="h24"><button data-v="1">24 h</button><button data-v="0">12 h</button></div></div>
+      <div class="shrink" id="face-box" hidden><label id="t-face">Clock face</label>
+        <div class="seg" id="face"><button data-v="theme" id="t-face-theme">Theme</button><button data-v="font" id="face-font"></button></div></div>
       <div class="shrink"><label id="t-unit">Temperature</label>
         <div class="seg" id="unit"><button data-v="c">°C</button><button data-v="f">°F</button></div></div>
       <div class="shrink"><label id="t-night">Night dim (screen at 15%)</label>
@@ -182,9 +184,10 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
 
 <script>
 const $ = s => document.querySelector(s);
-let S = { city: '', lat: 0, lon: 0, lang: 'en', h24: '1', unit: 'c', night: '0', sleep: '0|23:00|07:00', hide: '', auto: 'clock,radio,weather', fx: 'roll', focus: 25, short: 5, long: 15, groups: [], stations: [], alarms: [] };
+let S = { city: '', lat: 0, lon: 0, lang: 'en', h24: '1', unit: 'c', night: '0', sleep: '0|23:00|07:00', hide: '', auto: 'clock,radio,weather', fx: 'roll', face: 'theme', facename: '', focus: 25, short: 5, long: 15, groups: [], stations: [], alarms: [] };
 
 const TR = {
+  't-face': 'Saat yüzü', 't-face-theme': 'Tema',
   't-title': 'Ayarlar', 't-sub': 'Kaydet’e basınca cihazda hemen geçerli olur.', 't-loc': 'Konum', 't-now': 'Hava ve saat:',
   't-alarms': 'Alarmlar', 't-alarms-hint': 'Her alarm seçtiğin günlerde radyoyla çalar. Gün seçilmezse bir kez çalar, sonra kendini kapatır. En çok 8.',
   't-disp': 'Ekran', 't-sleep': 'Gece ekran kapalı', 't-flip': 'Ters çevirince', 't-flip-what': 'Sessiz ve karanlık',
@@ -260,7 +263,7 @@ function renderAlarms() {
 }
 function serialize() {
   const from = $('#sleep-from').value || '23:00', to = $('#sleep-to').value || '07:00';
-  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nsleep=${$('#sleep-on').checked ? 1 : 0}|${from}|${to}\nflip=${$('#flip').checked ? 1 : 0}\nhide=${S.hide || ''}\nauto=${S.auto || ''}\nfx=${S.fx || 'roll'}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\n`;
+  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nsleep=${$('#sleep-on').checked ? 1 : 0}|${from}|${to}\nflip=${$('#flip').checked ? 1 : 0}\nhide=${S.hide || ''}\nauto=${S.auto || ''}\nfx=${S.fx || 'roll'}\nface=${S.face || 'theme'}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\n`;
   S.groups.forEach(g => t += `group=${g.key}|${g.name}\n`);
   S.stations.forEach(s => t += `station=${s.g}|${s.name}|${s.url}\n`);
   if (!S.alarms.length) t += 'alarm=\n';
@@ -294,6 +297,10 @@ function render() {
   seg('unit', S.unit || 'c', v => { S.unit = v; render(); dirty(); });
   seg('night', String(S.night || '0'), v => { S.night = v; render(); dirty(); });
   seg('fx', S.fx || 'roll', v => { S.fx = v; render(); dirty(); });
+  // only a build with a font face lists it (the facename line of the settings)
+  $('#face-box').hidden = !S.facename;
+  $('#face-font').textContent = S.facename || '';
+  seg('face', S.face || 'theme', v => { S.face = v; render(); dirty(); });
   renderPages();
   renderAutos();
   texts();

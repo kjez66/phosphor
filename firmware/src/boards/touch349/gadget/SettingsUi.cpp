@@ -6,6 +6,7 @@
 #include <WiFi.h>
 #include <ricmoo_qrcode.h>
 #include "ClockFaces.h"
+#include "FontFace.h"
 #include "../../../core/net.h"
 #include "../../../core/Board.h"
 #include "../../../core/state.h"
@@ -21,7 +22,7 @@ using namespace vfd;
 // Items and texts
 // ---------------------------------------------------------------------------------------------------------------------
 
-enum Item : uint8_t { THEME, CLOCK, UNITS, LANG, BRIGHT, CITY, CYCLE, AUTOPG, PAGEFX, HOLIDAYS, NIGHT, SLEEP, FLIP, PAGES, HELP, WIFI, ABOUT, ITEM_COUNT };
+enum Item : uint8_t { THEME, CLOCK, FACE, UNITS, LANG, BRIGHT, CITY, CYCLE, AUTOPG, PAGEFX, HOLIDAYS, NIGHT, SLEEP, FLIP, PAGES, HELP, WIFI, ABOUT, ITEM_COUNT };
 
 struct ItemText {
   const char *en, *tr;            // in the list
@@ -31,6 +32,7 @@ struct ItemText {
 static const ItemText ITEMS[ITEM_COUNT] = {
   { "THEME", "TEMA", "LOOK OF EVERY PAGE", "TÜM SAYFALARIN GÖRÜNÜMÜ" },
   { "CLOCK", "SAAT", "CLOCK STYLE", "SAAT BİÇİMİ" },
+  { "CLOCK FACE", "SAAT YÜZÜ", "LOOK OF THE CLOCK PAGE", "SAAT SAYFASININ GÖRÜNÜMÜ" },
   { "UNITS", "BİRİM", "TEMPERATURE", "SICAKLIK" },
   { "LANGUAGE", "DİL", "TEXT ON SCREEN", "EKRANDAKİ YAZILAR" },
   { "BRIGHTNESS", "PARLAKLIK", "SCREEN LIGHT", "EKRAN IŞIĞI" },
@@ -335,6 +337,9 @@ static void change(int dir)
   switch (sel) {
     case THEME: theme::set((theme::Id)((theme::current() + dir + theme::COUNT) % theme::COUNT)); break;
     case CLOCK: apply(settings::h24() ? "h24=0\n" : "h24=1\n"); break;
+    case FACE:
+      if (FontFace_Available()) apply(settings::fontFace() ? "face=theme\n" : "face=font\n");
+      break;
     case UNITS: apply(settings::fahrenheit() ? "unit=c\n" : "unit=f\n"); break;
     case LANG: apply(settings::tr() ? "lang=en\n" : "lang=tr\n"); break;
     case BRIGHT: {
@@ -448,6 +453,11 @@ static void drawValue()
   switch (sel) {
     case THEME: value = theme::def().name; break;
     case CLOCK: value = settings::h24() ? L("24 HOUR", "24 SAAT") : L("12 HOUR", "12 SAAT"); break;
+    case FACE:
+      value = settings::fontFace() ? FontFace_Name() : L("THEME", "TEMA");
+      if (!FontFace_Available()) note = L("NO FONT IN THIS BUILD", "BU SÜRÜMDE FONT YOK");
+      else if (!settings::fontFace()) note = String(L("OR: ", "YA DA: ")) + FontFace_Name();
+      break;
     case UNITS:
       value = settings::fahrenheit() ? "°F" : "°C";
       note = settings::fahrenheit() ? "FAHRENHEIT" : L("CELSIUS", "SANTİGRAT");
