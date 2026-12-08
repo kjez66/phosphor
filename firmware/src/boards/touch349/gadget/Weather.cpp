@@ -11,10 +11,11 @@ static String weatherUrl()
 {
   return "http://api.open-meteo.com/v1/forecast?latitude=" + String(settings::lat(), 4) +
          "&longitude=" + String(settings::lon(), 4) +
-         "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code,is_day"
+         "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code,is_day,pressure_msl"
+         "&hourly=pressure_msl&past_hours=3&forecast_hours=1"  // the pressure 3 hours ago, for the trend
          "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=4" +
-         (settings::fahrenheit() ? "&temperature_unit=fahrenheit&wind_speed_unit=mph" : "");
-}
+         (settings::fahrenheit() ? "&temperature_unit=fahrenheit&wind_speed_unit=mph" : "&wind_speed_unit=ms");
+}  // pressure always comes in hPa: Weather_PressureText converts it for °F
 #define REFRESH_MS (20 * 60 * 1000UL)
 #define RETRY_MS (60 * 1000UL)
 
@@ -84,9 +85,12 @@ static int arrayAfter(const String &body, const char *section, const char *key, 
   return n;
 }
 
-static int weekdayOf(const String &date)  // "2026-11-19"
+// "2026-11-19" -> 0 (Sunday) .. 6; -1 (no day, the pages leave it out) for anything that is not a date: the reply comes
+// over plain HTTP, so it is not trusted to index the table below.
+static int weekdayOf(const String &date)
 {
   int y = date.substring(0, 4).toInt(), m = date.substring(5, 7).toInt(), d = date.substring(8, 10).toInt();
+  if (y < 2000 || y > 2999 || m < 1 || m > 12 || d < 1 || d > 31) return -1;
   static const int t[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
   if (m < 3) y--;
   return (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;
@@ -117,6 +121,15 @@ static bool fetch()
   if (numberAfter(body, cur, "\"wind_speed_10m\":", v)) w.wind = lroundf(v);
   if (numberAfter(body, cur, "\"weather_code\":", v)) w.sky = skyFromCode((int)v);
   if (numberAfter(body, cur, "\"is_day\":", v)) w.day = v > 0.5f;
+  if (numberAfter(body, cur, "\"pressure_msl\":", v) && v > 800) {
+    w.pressure = v;
+    // Trend: now against 3 hours ago. Under 1 hPa is steady; 3 hPa or more in 3 hours counts as a fast change.
+    String hours[4];
+    if (arrayAfter(body, "\"hourly\":{", "\"pressure_msl\":", hours, 4) > 0 && hours[0] != "null") {
+      float d = v - hours[0].toFloat();
+      w.trend = d >= 3 ? 2 : d >= 1 ? 1 : d <= -3 ? -2 : d <= -1 ? -1 : 0;
+    }
+  }
 
   String dates[4], codes[4], maxes[4], mins[4], rains[4];
   const char *daily = "\"daily\":{";
@@ -137,7 +150,7 @@ static bool fetch()
   xSemaphoreTake(mx, portMAX_DELAY);
   current = w;
   xSemaphoreGive(mx);
-  Serial.printf("weather: %d C, %s\n", w.temp, Weather_SkyName(w.sky));
+  Serial.printf("weather: %d C, %s, %.1f hPa trend %d\n", w.temp, Weather_SkyName(w.sky), w.pressure, w.trend);
   return true;
 }
 
@@ -158,6 +171,13 @@ void Weather_Begin()
 {
   mx = xSemaphoreCreateMutex();
   xTaskCreatePinnedToCore(weatherTask, "weather", 6144, nullptr, 1, nullptr, 0);
+}
+
+String Weather_PressureText(const WeatherNow &w)
+{
+  if (w.pressure <= 0) return "";
+  if (settings::fahrenheit()) return String(w.pressure * 0.0295300f, 2);
+  return String(lroundf(w.pressure));
 }
 
 WeatherNow Weather_Get()

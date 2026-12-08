@@ -2,3 +2,6 @@ build/
 firmware/secrets.h
 .DS_Store
 *.bin
+firmware/src/boards/touch349/gadget/FontFaceData.h
+tools/fontface/node_modules/
+tools/fontface/package-lock.json
