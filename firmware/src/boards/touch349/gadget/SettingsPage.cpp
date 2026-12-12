@@ -96,7 +96,7 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
 
   <section>
     <h2 id="t-alarms">Alarms</h2>
-    <p class="hint" id="t-alarms-hint" style="margin:0 0 12px">Each alarm rings on the days you pick, with the radio. With no day picked it rings once, then switches itself off. Up to 8.</p>
+    <p class="hint" id="t-alarms-hint" style="margin:0 0 12px">Each alarm rings on the days you pick, with the radio or the music card (Alarm sound, below). With no day picked it rings once, then switches itself off. Up to 8.</p>
     <div id="alarms"></div>
     <button id="add-alarm">+ Alarm</button>
     <div class="row" style="margin-top:12px"><div class="shrink"><label id="t-alsound">Alarm sound</label>
@@ -192,7 +192,7 @@ let S = { city: '', lat: 0, lon: 0, lang: 'en', h24: '1', unit: 'c', night: '0',
 const TR = {
   't-face': 'Saat yüzü', 't-face-theme': 'Tema',
   't-title': 'Ayarlar', 't-sub': 'Kaydet’e basınca cihazda hemen geçerli olur.', 't-loc': 'Konum', 't-now': 'Hava ve saat:',
-  't-alarms': 'Alarmlar', 't-alarms-hint': 'Her alarm seçtiğin günlerde radyoyla çalar. Gün seçilmezse bir kez çalar, sonra kendini kapatır. En çok 8.',
+  't-alarms': 'Alarmlar', 't-alarms-hint': 'Her alarm seçtiğin günlerde radyoyla ya da müzik kartıyla (aşağıda Alarm sesi) çalar. Gün seçilmezse bir kez çalar, sonra kendini kapatır. En çok 8.',
   't-alsound': 'Alarm sesi', 't-alsound-radio': 'Radyo', 't-alsound-card': 'Müzik kartı',
   't-alsound-hint': 'Müzik kartı: Müzik sayfasındaki şarkı. Kart yoksa alarm radyoyu çalar.',
   't-disp': 'Ekran', 't-sleep': 'Gece ekran kapalı', 't-flip': 'Ters çevirince', 't-flip-what': 'Sessiz ve karanlık',

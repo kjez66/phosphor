@@ -353,8 +353,9 @@ static void startAlarm()
   state.dirty = true;
   if (!Radio_On()) {
     radio_by_alarm = true;
-    CardStatus cs = Radio_Card();
-    alarm_on_card = settings::alarmCard() && cs != CardStatus::NoCard && cs != CardStatus::Empty;
+    // a card missing when last read is tried again (it may have been put in since); the ringing tick falls back to
+    // the station if it is still missing
+    alarm_on_card = settings::alarmCard();
     if (alarm_on_card) Radio_PlayCard(-1);  // the music page's track, from its start
     else Radio_Play(Radio_Station());
     Radio_RampVolume(60000);
@@ -815,7 +816,7 @@ static RadioFaceData musicFace(const DateTime &now)
   f.genres[0] = L("PREV", "GERİ");
   f.genres[1] = rs == RadioState::Playing ? L("PAUSE", "DUR") : L("PLAY", "ÇAL");
   f.genres[2] = L("NEXT", "İLERİ");
-  f.genres[3] = L("SHUF", "KARIŞIK");
+  f.genres[3] = L("SHUF", "KARIŞ");  // five letters fit a key in every look
   f.group = Radio_CardShuffled() ? 3 : -1;
   String dots = String("...").substring(0, (millis() / 400) % 4);
   if (cs == CardStatus::NoCard) f.line = L("NO CARD: FAT32, /MUSIC", "KART YOK: FAT32, /MUSIC");
@@ -1959,12 +1960,16 @@ String Gadget_Command(const String &name, const String &arg)
   if (name == "sd") {
     // the music card: play | pause | next | prev | stop | <n> | <n>@<seconds> | shuffle | unshuffle | rescan |
     // root:<folder> (tests: list only that folder; "rescan" goes back to /music)
+    if (arg == "unroot") {  // tests: back to /music without reading the card, as a card put in after boot
+      SdCard_SetRoot(nullptr);
+      return "{\"ok\":true}";
+    }
     if (arg == "rescan" || arg.startsWith("root:")) {
       SdCard_SetRoot(arg.startsWith("root:") ? arg.substring(5).c_str() : nullptr);
       Radio_CardRescan();
       return "{\"ok\":true}";
     }
-    if (arg == "play") Radio_PlayCard(max(Radio_Track(), 0));
+    if (arg == "play") Radio_PlayCard(-1);  // the current track (after a restart, the one played last)
     else if (arg == "pause") Radio_CardPause();
     else if (arg == "next") Radio_CardStep(1);
     else if (arg == "prev") Radio_CardStep(-1);

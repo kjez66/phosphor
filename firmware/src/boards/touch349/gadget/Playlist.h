@@ -4,15 +4,17 @@
 // ignored), with an optional shuffled play order. Plain C++ with no Arduino headers, so tools/test_playlist.cpp
 // runs it on a PC. Not thread-safe: the radio task owns it.
 
+#include <stdlib.h>
 #include <stddef.h>
 #include <stdint.h>
 
 static constexpr int PLAYLIST_MAX = 2000;
 static constexpr size_t PLAYLIST_POOL = 256 * 1024;
 
-// Allocates the path pool and the index arrays once (ps_malloc on the board, so they sit in PSRAM). False if the
-// allocation fails; until it succeeds every other call is a no-op or returns 0, -1 or nullptr.
-bool Playlist_Begin(void *(*alloc)(size_t));
+// Allocates the path pool and the index arrays once (ps_malloc on the board, so they sit in PSRAM). False if an
+// allocation fails, with what it got handed back to release; until it succeeds every other call is a no-op or
+// returns 0, -1 or nullptr.
+bool Playlist_Begin(void *(*alloc)(size_t), void (*release)(void *) = free);
 
 bool Playlist_IsAudio(const char *name);           // .mp3 .aac .m4a .wav, any case
 int Playlist_Compare(const char *a, const char *b);  // <0, 0, >0: digit runs by value, ASCII letters case-blind

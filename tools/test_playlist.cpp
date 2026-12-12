@@ -2,7 +2,7 @@
 //
 //   g++ -std=c++17 -Wall -Wextra -I firmware/src/boards/touch349/gadget tools/test_playlist.cpp
 //       firmware/src/boards/touch349/gadget/Playlist.cpp -o test_playlist
-//   ./test_playlist && ./test_playlist nobegin
+//   ./test_playlist && ./test_playlist nobegin && ./test_playlist beginfail
 //
 // Prints FAIL lines and exits non-zero when something is wrong; prints "ok" otherwise.
 
@@ -138,6 +138,28 @@ static void testShuffle()
   expect(Playlist_Path(50) == nullptr && Playlist_Path(-1) == nullptr, "path out of range");
 }
 
+// An allocation that fails part way must hand back what it got, and a later try must still work.
+static int allocs = 0, fail_at = 0, released = 0;
+static void *flakyAlloc(size_t n) { return ++allocs == fail_at ? nullptr : malloc(n); }
+static void countingFree(void *p)
+{
+  released++;
+  free(p);
+}
+
+static void testBeginFailure()
+{
+  allocs = released = 0;
+  fail_at = 3;
+  expect(!Playlist_Begin(flakyAlloc, countingFree), "begin_failure returns false");
+  expect(released == 2, "begin_failure frees the two it got");
+  expect(!Playlist_Add("/m/a.mp3"), "begin_failure leaves the list unusable");
+  allocs = released = 0;
+  fail_at = 0;
+  expect(Playlist_Begin(flakyAlloc, countingFree), "begin_failure then works");
+  expect(allocs == 3 && released == 0, "begin_failure retry allocates once");
+}
+
 int main(int argc, char **argv)
 {
   if (argc > 1 && !strcmp(argv[1], "nobegin")) {
@@ -147,6 +169,8 @@ int main(int argc, char **argv)
     expect(Playlist_Find("/m/a.mp3") == -1, "before_begin find");
     Playlist_Sort();
     Playlist_Shuffle(true, lcg);
+  } else if (argc > 1 && !strcmp(argv[1], "beginfail")) {
+    testBeginFailure();
   } else {
     expect(Playlist_Begin(malloc), "begin");
     testIsAudio();

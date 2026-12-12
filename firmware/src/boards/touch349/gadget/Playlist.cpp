@@ -9,13 +9,18 @@ static uint16_t *order = nullptr;   // order[n]: the sorted index of the n-th tr
 static size_t used = 0;
 static int count = 0;
 
-bool Playlist_Begin(void *(*alloc)(size_t))
+bool Playlist_Begin(void *(*alloc)(size_t), void (*release)(void *))
 {
   if (pool) return true;
   char *p = (char *)alloc(PLAYLIST_POOL);
   uint32_t *o = (uint32_t *)alloc(PLAYLIST_MAX * sizeof(uint32_t));
   uint16_t *r = (uint16_t *)alloc(PLAYLIST_MAX * sizeof(uint16_t));
-  if (!p || !o || !r) return false;  // a few hundred KB of PSRAM: not worth freeing the rest on a board without it
+  if (!p || !o || !r) {  // each try would otherwise keep what it got
+    if (p) release(p);
+    if (o) release(o);
+    if (r) release(r);
+    return false;
+  }
   pool = p;
   offset = o;
   order = r;
