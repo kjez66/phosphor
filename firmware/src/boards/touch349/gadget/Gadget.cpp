@@ -518,6 +518,7 @@ static void drawRadio(const DateTime &now)
     f.group = s.group; f.groups = settings::groupCount();
     for (int i = 0; i < f.groups; i++) { f.genres[i] = settings::group(i).key; f.genres[i].toUpperCase(); }
     switch (rs) {
+      case RadioState::Paused:  // the card only: the radio page counts it as stopped
       case RadioState::Off: f.line = L("STOPPED: TAP TO PLAY", "DURDU · DOKUN: ÇAL"); break;  // 20 machine cells fit beside the companion
       case RadioState::Connecting: f.line = String(L("CONNECTING", "BAĞLANIYOR")) + String("...").substring(0, (millis() / 400) % 4); break;
       case RadioState::Failed: f.line = L("NO SIGNAL: TAP AGAIN", "BAĞLANAMADI · DOKUN"); break;
@@ -546,6 +547,7 @@ static void drawRadio(const DateTime &now)
     String line;
     Ink ink = DIM_INK;
     switch (rs) {
+      case RadioState::Paused:
       case RadioState::Off: line = L("STOPPED · TAP TO PLAY", "DURDU · ÇALMAK İÇİN DOKUN"); break;
       case RadioState::Connecting: line = String(L("CONNECTING", "BAĞLANIYOR")) + String("...").substring(0, (millis() / 400) % 4); break;
       case RadioState::Failed:
@@ -1557,6 +1559,29 @@ void Gadget_Gesture(Gesture g, int x, int y)
   state.dirty = true;
 }
 
+// s as a JSON string literal, quotes included: " and \\ escaped, control characters as \\u00XX.
+static String jsonString(const String &s)
+{
+  String out;
+  out.reserve(s.length() + 2);
+  out += '"';
+  for (size_t i = 0; i < s.length(); i++) {
+    char c = s[i];
+    if (c == '"' || c == '\\') {
+      out += '\\';
+      out += c;
+    } else if ((uint8_t)c < 0x20) {
+      char esc[8];
+      snprintf(esc, sizeof(esc), "\\u%04x", (unsigned)(uint8_t)c);
+      out += esc;
+    } else {
+      out += c;
+    }
+  }
+  out += '"';
+  return out;
+}
+
 String Gadget_Command(const String &name, const String &arg)
 {
   if (name == "hints") {  // "reset": every first-visit hint shows again
@@ -1590,14 +1615,39 @@ String Gadget_Command(const String &name, const String &arg)
     state.dirty = true;
     return "ok";
   }
-  if (name == "sd") {  // the music card: "rescan" = mount and list the tracks again
-    if (arg == "rescan") {
+  if (name == "sdlist") {  // "<from>,<n>": the card's tracks in play order, at most 50 at a time
+    int from = max(0, (int)arg.toInt()), comma = arg.indexOf(',');
+    int n = constrain(comma > 0 ? (int)arg.substring(comma + 1).toInt() : 50, 0, 50);
+    String json = "{\"from\":" + String(from) + ",\"tracks\":[";
+    for (int i = from, k = 0; k < n; i++, k++) {
+      String p = Radio_CardPath(i);
+      if (!p.length()) break;
+      if (k) json += ",";
+      json += "{\"i\":" + String(i) + ",\"path\":" + jsonString(p) + "}";
+    }
+    return json + "]}";
+  }
+  if (name == "sd") {
+    // the music card: play | pause | next | prev | stop | <n> | <n>@<seconds> | shuffle | unshuffle | rescan |
+    // root:<folder> (tests: list only that folder; "rescan" goes back to /music)
+    if (arg == "rescan" || arg.startsWith("root:")) {
+      SdCard_SetRoot(arg.startsWith("root:") ? arg.substring(5).c_str() : nullptr);
       Radio_CardRescan();
       return "{\"ok\":true}";
     }
-    return "{\"error\":\"rescan\"}";
-  }
-  if (name == "radio") {
+    if (arg == "play") Radio_PlayCard(max(Radio_Track(), 0));
+    else if (arg == "pause") Radio_CardPause();
+    else if (arg == "next") Radio_CardStep(1);
+    else if (arg == "prev") Radio_CardStep(-1);
+    else if (arg == "stop") Radio_Stop();
+    else if (arg == "shuffle" || arg == "unshuffle") Radio_CardShuffle(arg == "shuffle");
+    else if (arg.length() && isDigit(arg[0])) {
+      int at = arg.indexOf('@');
+      Radio_PlayCard(arg.toInt(), at > 0 ? (uint32_t)arg.substring(at + 1).toInt() : 0);
+    } else return "{\"error\":\"play|pause|next|prev|stop|<n>[@s]|shuffle|unshuffle|rescan\"}";
+    state.dirty = true;
+    delay(20);  // let the radio task take the command, so the reply shows it
+  } else if (name == "radio") {
     if (arg == "stop") {
       Radio_Stop();
     } else if (arg == "toggle") {
@@ -1685,18 +1735,37 @@ String Gadget_Command(const String &name, const String &arg)
     return String();
   }
   state.dirty = true;
-  static const char *const RS[] = { "off", "connecting", "playing", "failed" };
+  static const char *const RS[] = { "off", "connecting", "playing", "failed", "paused" };
   String title = Radio_Title();
   title.replace("\\", "");
   title.replace("\"", "'");
   float ax, ay, az;
   Motion_Raw(ax, ay, az);
+  // The card's part: titles and paths come from the files and may hold any character, so they go through jsonString.
   static const char *const CARD[] = { "unknown", "nocard", "empty", "ready" };
-  char json[900];
+  String music = "\"card\":\"";
+  music += CARD[(int)Radio_Card()];
+  music += "\",\"track_count\":";
+  music += Radio_TrackCount();
+  music += ",\"source\":\"";
+  music += Radio_Source() == RadioSource::Card ? "card" : "stream";
+  music += "\",\"track\":";
+  music += Radio_Track();
+  music += ",\"track_title\":";
+  music += jsonString(Radio_TrackTitle());
+  music += ",\"track_artist\":";
+  music += jsonString(Radio_TrackArtist());
+  music += ",\"position_s\":";
+  music += Radio_TrackPosS();
+  music += ",\"duration_s\":";
+  music += Radio_TrackLenS();
+  music += ",\"shuffle\":";
+  music += Radio_CardShuffled() ? "true," : "false,";
+  char json[1400];
   snprintf(json, sizeof(json),
-           "{\"theme\":\"%s\",\"natural_scenes\":%s,\"radio\":\"%s\",\"station\":%d,\"station_name\":\"%s\",\"title\":\"%s\",\"card\":\"%s\",\"track_count\":%d,\"volume\":%d,"
+           "{\"theme\":\"%s\",\"natural_scenes\":%s,\"radio\":\"%s\",\"station\":%d,\"station_name\":\"%s\",\"title\":\"%s\",%s\"volume\":%d,"
            "\"alarm\":\"%02d:%02d\",\"alarm_on\":%s,\"alarm_once\":%s,\"alarm_repeat\":\"%s\",\"snooze\":\"%s\",\"ringing\":%s,\"timer\":\"%s\",\"timer_state\":%d,\"move\":\"%s\",\"move_state\":\"%s\",\"saving\":%s,\"accel\":[%.2f,%.2f,%.2f],%s}",
-           theme::def().key, theme::naturalScenes() ? "true" : "false", RS[(int)Radio_State()], Radio_Station(), settings::station(Radio_Station()).name.c_str(), title.c_str(), CARD[(int)Radio_Card()], Radio_TrackCount(), Radio_Volume(), alarm_h,
+           theme::def().key, theme::naturalScenes() ? "true" : "false", RS[(int)Radio_State()], Radio_Station(), settings::station(Radio_Station()).name.c_str(), title.c_str(), music.c_str(), Radio_Volume(), alarm_h,
            alarm_m, alarm_on ? "true" : "false", alarm_repeat == Repeat::Once ? "true" : "false", REPEAT_KEY[(int)alarm_repeat], snoozed ? alarmTime().c_str() : "", ringing ? "true" : "false", mss((eggLeftMs() + 999) / 1000).c_str(), (int)phase, mss(Move_LeftS()).c_str(),
            !Move_Running() ? "off" : Move_Moving() ? "moving" : "sitting", saving ? "true" : "false", ax, ay, az, RadioFace_Status().c_str());
   return json;
