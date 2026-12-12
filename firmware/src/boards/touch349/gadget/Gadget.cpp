@@ -47,6 +47,7 @@ struct PageInfo {
 static const PageInfo PAGES[] = {
   { Mode::Clock, "clock", "CLOCK", "SAAT", false },
   { Mode::Radio, "radio", "RADIO", "RADYO", true },
+  { Mode::Music, "music", "MUSIC", "MÜZİK", true },
   { Mode::Weather, "weather", "WEATHER", "HAVA DURUMU", true },
   { Mode::Timer, "timer", "TIMER", "SAYAÇ", true },
   { Mode::Study, "study", "FOCUS", "ODAK", true },
@@ -139,6 +140,7 @@ struct Hint {
 static const Hint HINTS[] = {
   { Mode::Clock, "TAP THE BELL: EVERY DAY, ONE TIME, OFF", "ZİLE DOKUN: HER GÜN, TEK SEFER, KAPALI" },
   { Mode::Radio, "TAP: PLAY / STOP", "DOKUN: ÇAL / DURDUR" },
+  { Mode::Music, "TAP: PLAY / PAUSE · SWIPE UP/DOWN: VOLUME", "DOKUN: ÇAL / DUR · YUKARI/AŞAĞI: SES" },
   { Mode::Weather, "SWIPE LEFT/RIGHT: NEXT PAGE", "SAĞA/SOLA KAYDIR: SAYFA" },
   { Mode::Timer, "TAP: START / PAUSE", "DOKUN: BAŞLAT / DURAKLAT" },
   { Mode::Study, "TAP: START / PAUSE", "DOKUN: BAŞLAT / DURAKLAT" },
@@ -607,6 +609,84 @@ static void radioBackdrop()
   } else clear(theme::current() == theme::C64 ? px::rgb(53, 40, 121) : 0);
 }
 
+// What the music page shows: the card's current track, in the radio page's faces; the keys are the transport.
+static RadioFaceData musicFace(const DateTime &now)
+{
+  RadioState rs = Radio_StateOf(RadioSource::Card);
+  CardStatus cs = Radio_Card();
+  int n = Radio_TrackCount(), t = constrain(Radio_Track(), 0, max(n - 1, 0));
+  String path = Radio_TrackPath();
+  if (!path.length()) path = Radio_CardPath(t);
+  RadioFaceData f;
+  f.channel = n ? "SD " + two(t + 1) : String("SD --");
+  int slash = path.lastIndexOf('/');
+  String folder = slash > 0 ? path.substring(path.lastIndexOf('/', slash - 1) + 1, slash) : String("SD");
+  folder.toUpperCase();
+  f.genre = folder;
+  if (cs != CardStatus::Ready) {
+    f.station = L("MUSIC", "MÜZİK");  // no card, an empty one, or a scan running: no track to name
+  } else if (Radio_TrackPath().length()) {
+    f.station = Radio_TrackTitle();  // a track has been opened: its tag or file name
+  } else if (path.length()) {
+    f.station = path.substring(slash + 1);  // nothing played yet: the file name of the current one
+    int dot = f.station.lastIndexOf('.');
+    if (dot > 0) f.station = f.station.substring(0, dot);
+  } else {
+    f.station = L("MUSIC", "MÜZİK");
+  }
+  f.time = hhmm(now);
+  f.playing = rs == RadioState::Playing;
+  f.failed = rs == RadioState::Failed || cs == CardStatus::NoCard;
+  f.station_index = t;
+  f.station_count = max(n, 1);
+  f.show_volume = volume_shown_ms && millis() - volume_shown_ms < VOLUME_SHOW_MS;
+  f.volume = Radio_Volume();
+  f.volume_label = L("VOL", "SES");
+  f.groups = 4;
+  f.genres[0] = L("PREV", "GERİ");
+  f.genres[1] = rs == RadioState::Playing ? L("PAUSE", "DUR") : L("PLAY", "ÇAL");
+  f.genres[2] = L("NEXT", "İLERİ");
+  f.genres[3] = L("SHUF", "KARIŞIK");
+  f.group = Radio_CardShuffled() ? 3 : -1;
+  String dots = String("...").substring(0, (millis() / 400) % 4);
+  if (cs == CardStatus::NoCard) f.line = L("NO CARD: FAT32, /MUSIC", "KART YOK: FAT32, /MUSIC");
+  else if (cs == CardStatus::Empty) f.line = L("NO MP3 ON THE CARD", "KARTTA MP3 YOK");
+  else if (cs == CardStatus::Unknown) f.line = String(L("READING", "OKUNUYOR")) + dots;
+  else switch (rs) {
+    case RadioState::Off: f.line = L("STOPPED: TAP TO PLAY", "DURDU · DOKUN: ÇAL"); break;
+    case RadioState::Connecting: f.line = String(L("READING", "OKUNUYOR")) + dots; break;
+    case RadioState::Paused: f.line = L("PAUSED: TAP TO PLAY", "DURAKLADI · DOKUN: ÇAL"); break;
+    case RadioState::Failed: f.line = L("CAN'T PLAY THESE FILES", "BU DOSYALAR ÇALINAMIYOR"); break;
+    case RadioState::Playing:
+      f.line = Radio_TrackArtist();
+      if (!f.line.length()) {
+        f.line = mss((int32_t)Radio_TrackPosS());
+        if (Radio_TrackLenS()) f.line += " / " + mss((int32_t)Radio_TrackLenS());
+      }
+      break;
+  }
+  f.line_vfd = f.line;
+  return f;
+}
+
+static bool music_probed = false;  // the first visit reads the card, so the page shows what is on it
+
+static void drawMusic(const DateTime &now)
+{
+  if (!music_probed && Radio_Card() == CardStatus::Unknown) {
+    music_probed = true;
+    Radio_CardRescan();
+  }
+  RadioFaceData f = musicFace(now);
+  radio_world = theme::current() != theme::VFD;
+  if (!radio_world) {
+    drawRadioVfd(f);
+    return;
+  }
+  radioBackdrop();
+  RadioFaces_Draw(f);
+}
+
 static void drawRadio(const DateTime &now)
 {
   RadioFaceData f = radioFace(now);
@@ -1050,6 +1130,8 @@ void Gadget_Begin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool))
     Radio_Play(st);  // selects it; stop right away, the radio starts silent
     Radio_Stop();
   }
+  Radio_CardPrefer(prefs.getString("sdpath", "").c_str());  // the music page starts at the track played last
+  if (prefs.getBool("sdshuf", false)) Radio_CardShuffle(true);
   hints_seen = prefs.getUInt("hints2", 0);
   if (prefs.isKey("hints")) {  // before the Tools page the bits counted ring positions: carry them over by page
     static const Mode OLD[] = { Mode::Clock, Mode::Radio, Mode::Weather, Mode::Timer, Mode::Study, Mode::Hourglass,
@@ -1221,9 +1303,25 @@ static void moveTick(const DateTime &now)
   state.dirty = true;
 }
 
+// The card track playing is saved (NVS "sdpath"), so after a restart the music page starts there.
+static void musicTick()
+{
+  static uint32_t checked_ms = 0;
+  static String saved;
+  if (millis() - checked_ms < 2000) return;
+  checked_ms = millis();
+  if (Radio_StateOf(RadioSource::Card) != RadioState::Playing) return;
+  String path = Radio_TrackPath();
+  if (path == saved) return;
+  if (!saved.length()) saved = prefs.getString("sdpath", "");
+  if (path != saved) prefs.putString("sdpath", path);
+  saved = path;
+}
+
 void Gadget_Tick(const DateTime &now)
 {
   settings::tick();
+  musicTick();
   hintTick();
   dimTick(now);
   cpuTick();
@@ -1271,7 +1369,7 @@ bool Gadget_Draws(Mode m)
   return m == Mode::Clock || m == Mode::Radio || m == Mode::Weather || m == Mode::Aquarium || m == Mode::Snow || m == Mode::Timer ||
          m == Mode::Fire || m == Mode::Sea || m == Mode::Study || m == Mode::Wave || m == Mode::Lava ||
          m == Mode::Hourglass || m == Mode::Settings || m == Mode::Tools || m == Mode::Play || m == Mode::App ||
-         m == Mode::Move;
+         m == Mode::Move || m == Mode::Music;
 }
 
 void Gadget_Render(const DateTime &now)
@@ -1279,6 +1377,7 @@ void Gadget_Render(const DateTime &now)
   switch (state.mode) {
     case Mode::Clock: drawClock(now); break;
     case Mode::Radio: drawRadio(now); break;
+    case Mode::Music: drawMusic(now); break;
     case Mode::Weather: drawWeather(); break;
     case Mode::Timer: drawTimer(); break;
     case Mode::Aquarium: {
@@ -1306,7 +1405,7 @@ void Gadget_Render(const DateTime &now)
     default: break;
   }
   // volume bar over the other pages while it changes (the radio page has it in its title line)
-  if (state.mode != Mode::Radio && volume_shown_ms && millis() - volume_shown_ms < VOLUME_SHOW_MS) {
+  if (state.mode != Mode::Radio && state.mode != Mode::Music && volume_shown_ms && millis() - volume_shown_ms < VOLUME_SHOW_MS) {
     rect(140, 62, 360, 46, BG);
     frame(140, 62, 360, 46, DIM);
     drawVolumeBar(158, 78);
@@ -1320,6 +1419,7 @@ void Gadget_Render(const DateTime &now)
     ClockFaces_Banner(banner);  // the hourglass stands alone on black, no machine border
   }
   if (state.mode == Mode::Radio && radio_world) RadioFaces_Border(Radio_StateOf(RadioSource::Stream) == RadioState::Playing);
+  if (state.mode == Mode::Music && radio_world) RadioFaces_Border(Radio_StateOf(RadioSource::Card) == RadioState::Playing);
 }
 
 static uint32_t frameMsBase(Mode m);
@@ -1337,6 +1437,7 @@ static uint32_t frameMsBase(Mode m)
   switch (m) {
     case Mode::Clock: return theme::current() == theme::C64 ? 50 : ringing ? 150 : 500;
     case Mode::Radio: return 50;
+    case Mode::Music: return 50;
     case Mode::Weather: return 60;
     case Mode::Aquarium: return 50;
     case Mode::Snow:
@@ -1456,6 +1557,29 @@ static void tapRadio(int x, int y)
   prefs.putUChar("st2", Radio_Station());
 }
 
+// Music page: the four keys under the title are back, play/pause, next and shuffle; any other tap plays or pauses.
+static void tapMusic(int x, int y)
+{
+  int key = y >= 130 ? (x - 16) / 87 : -1;
+  if (key == 0) Radio_CardStep(-1);
+  else if (key == 2) Radio_CardStep(1);
+  else if (key == 3) {
+    Radio_CardShuffle(!Radio_CardShuffled());
+    prefs.putBool("sdshuf", Radio_CardShuffled());
+  } else if (key < 4) Radio_CardPause();  // the play key, or above the keys
+}
+
+// Hold the title or the dial: read the card again; the equalizer and the dancers change look as on the radio page.
+static void holdMusic(int x, int y)
+{
+  if (x < 339 && y < 130) {
+    Radio_CardRescan();
+    showBanner("READING THE CARD", "KART OKUNUYOR", 2000);
+  } else {
+    RadioFace_Hold(x, y);
+  }
+}
+
 static void tapTimer(int x, int y)
 {
   if (y >= 130) {
@@ -1548,6 +1672,8 @@ void Gadget_Gesture(Gesture g, int x, int y)
         Wave_Hold();
       } else if (state.mode == Mode::Radio) {
         RadioFace_Hold(x, y);
+      } else if (state.mode == Mode::Music) {
+        holdMusic(x, y);
       } else if (state.mode == Mode::Settings) {
         SettingsUi_Hold();
       }
@@ -1556,6 +1682,7 @@ void Gadget_Gesture(Gesture g, int x, int y)
       switch (state.mode) {
         case Mode::Clock: tapClock(x, y); break;
         case Mode::Radio: tapRadio(x, y); break;
+        case Mode::Music: tapMusic(x, y); break;
         case Mode::Weather:  // the next days for 12 s; a second tap goes back
           forecast_until = forecast_until && (int32_t)(millis() - forecast_until) < 0 ? 0 : millis() + 12000;
           break;

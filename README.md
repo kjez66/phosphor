@@ -50,6 +50,16 @@ Up to seven genre buttons; tap one again for the next station. The dancers and t
 Find stations on the settings page through [Radio Browser](https://www.radio-browser.info) or paste your own stream
 (MP3 and AAC). The alarm wakes you with it.
 
+## Music from the microSD card
+
+Put MP3s on a microSD card (FAT32; cards over 32 GB come as exFAT and need reformatting) in a `music` folder, or
+anywhere on the card if it has no `music` folder, and slide it into the board's slot. The **Music** page, next to the
+radio, plays them in the radio's four looks: the keys under the title are back, play/pause, next and shuffle, a tap
+anywhere else plays or pauses, and holding the title reads the card again. It plays `.mp3`, `.aac`, `.m4a` and
+`.wav`, up to 2000 tracks, in name order (`2 song` before `10 song`, folders together) or shuffled. Each track is
+followed by the next; an app or game with sound pauses the music and it goes on where it stopped. After a restart
+the page starts at the track played last.
+
 ## One page, four machines
 
 ![The snowy cabin, the fireplace and the weather in the VFD, C64-style, Amiga-style and 2600-style looks](media/readme/machines.png)
@@ -169,6 +179,9 @@ changes brightness (hold 5 s to forget Wi-Fi and open the setup again), RESET re
 - **`desk.local` does not open:** be on the same Wi-Fi as the board. Some Android phones cannot open `.local`: use a
   computer, or the board's IP address.
 - **A station does not play:** use Test on the settings page. MP3 and AAC streams are tested.
+- **The music page says NO CARD:** the card must be FAT32 (cards over 32 GB come as exFAT: reformat them as FAT32).
+  Push it in until it clicks, then hold the title on the music page to read it again. **NO MP3 ON THE CARD:** put
+  `.mp3`, `.aac`, `.m4a` or `.wav` files in a `music` folder (FLAC and OGG do not play).
 
 ## Building it yourself
 
@@ -196,7 +209,7 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 |---|---|
 | `GET /status` | JSON status (IP, page, battery, ...) |
 | `GET /screen` | the current screen, raw RGB565 640×172 |
-| `POST /page` `name=clock\|radio\|weather\|timer\|study\|move\|hourglass\|aquarium\|snow\|fire\|sea\|wave\|lava\|tools\|play\|settings` | show a page |
+| `POST /page` `name=clock\|radio\|music\|weather\|timer\|study\|move\|hourglass\|aquarium\|snow\|fire\|sea\|wave\|lava\|tools\|play\|settings` | show a page |
 | `POST /cmd` `name=radio arg=next\|stop\|toggle\|<index>` | radio control (also `vol`, `alarm`, `timer`) |
 | `POST /cmd` `name=alarm arg=<HH:MM>\|on\|off\|daily\|weekdays\|days\|once\|snooze\|stop` | the alarm; `days` are the ones picked in the settings (`days=135` is Monday, Wednesday, Friday) |
 | `POST /cmd` `name=move arg=start\|pause\|reset\|skip` | the 25/5 movement reminder |
