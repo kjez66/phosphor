@@ -486,6 +486,77 @@ def rescan_keeps_track(d, opts):
     check(s["track"] == k, f"after a rescan the track is {s['track']}, was {k}")
 
 
+def sd_play_after_boot(d, opts):
+    need_tracks(d, 5)
+    play_card(d, "4")
+    time.sleep(4)  # the playing track is saved every 2 s
+    d.cmd("sd", "stop")
+    input("  restart the board (RESET or power), wait for the clock, then press Enter ")
+    d.cmd("sd", "play")
+    s, ok = d.wait_for(lambda s: s.get("radio") == "playing" and s.get("source") == "card", 30)
+    check(ok, f"radio {s.get('radio')!r} after sd play")
+    check(s["track"] == 4, f"sd play after a restart started track {s['track']}, expected 4")
+
+
+def alarm_tries_new_card(d, opts):
+    # no tracks when the board started, music put in since: the card alarm plays it
+    need_tracks(d, 1)
+    try:
+        settings_post(d, "alarm_sound=card\n")
+        d.cmd("sd", "root:/no-such-folder")
+        d.wait_for(lambda s: s.get("card") == "empty", 30)
+        d.cmd("sd", "unroot")
+        d.cmd("alarm", "ring")
+        s, ok = d.wait_for(lambda s: s.get("radio") == "playing" and s.get("source") == "card", 30)
+        check(ok, f"alarm: radio {s.get('radio')!r}, source {s.get('source')!r}, card {s.get('card')!r}")
+    finally:
+        alarm_reset(d)
+        d.cmd("sd", "rescan")
+        d.wait_for(lambda s: s.get("card") == "ready", 30)
+
+
+def alarm_falls_back_while_ringing(d, opts):
+    # the card stops reading while the alarm plays it: the alarm goes on with the radio
+    need_tracks(d, 1)
+    try:
+        settings_post(d, "alarm_sound=card\n")
+        d.cmd("alarm", "ring")
+        s, ok = d.wait_for(lambda s: s.get("radio") == "playing" and s.get("source") == "card", 20)
+        check(ok, f"alarm: radio {s.get('radio')!r}, source {s.get('source')!r}")
+        d.cmd("sd", "yank")
+        s, ok = d.wait_for(lambda s: s.get("source") == "stream" and s.get("radio") in ("connecting", "playing"),
+                           60, every=2)
+        check(ok, f"after the card stopped: radio {s.get('radio')!r}, source {s.get('source')!r}, ringing "
+                  f"{s.get('ringing')}")
+        check(s.get("ringing"), "the alarm stopped ringing")
+    finally:
+        alarm_reset(d)
+        d.cmd("sd", "rescan")
+        d.wait_for(lambda s: s.get("card") == "ready", 30)
+
+
+def alarm_in_app_keeps_sound(d, opts):
+    # an alarm rings while an app holds the speaker: closing the app leaves the alarm's sound alone
+    need_tracks(d, 3)
+    play_card(d, "2")
+    time.sleep(12)
+    d.cmd("app", "blackjack")
+    d.wait_for(lambda s: s.get("radio") in ("off", "paused"), 5)
+    try:
+        settings_post(d, "alarm_sound=card\n")
+        d.cmd("alarm", "ring")
+        s, ok = d.wait_for(lambda s: s.get("radio") == "playing" and s.get("source") == "card", 20)
+        check(ok, f"alarm: radio {s.get('radio')!r}, source {s.get('source')!r}")
+        d.cmd("app", "close")
+        time.sleep(4)
+        s = d.state()
+        check(s.get("ringing") and s.get("radio") == "playing", f"ringing {s.get('ringing')}, radio {s.get('radio')!r}")
+        check(s["position_s"] < 10, f"closing the app jumped the alarm's track to {s['position_s']} s")
+    finally:
+        alarm_reset(d)
+        d.cmd("app", "close")
+
+
 def stop_all(d, opts):
     d.cmd("sd", "stop")
     s, ok = d.wait_for(lambda s: s.get("radio") == "off", 5)
@@ -508,6 +579,7 @@ TESTS = [
     ("play_after_boot", play_after_boot, True),
     ("card_pulled", card_pulled, True),
     ("remembers_track", remembers_track, True),
+    ("sd_play_after_boot", sd_play_after_boot, True),
     ("page_exists", page_exists, False),
     ("page_tap_keys", page_tap_keys, False),
     ("page_hold_rescans", page_hold_rescans, False),
@@ -517,6 +589,9 @@ TESTS = [
     ("radio_tap_plays_station", radio_tap_plays_station, False),
     ("rescan_keeps_track", rescan_keeps_track, False),
     ("setting_roundtrip", setting_roundtrip, False),
+    ("alarm_tries_new_card", alarm_tries_new_card, False),
+    ("alarm_falls_back_while_ringing", alarm_falls_back_while_ringing, False),
+    ("alarm_in_app_keeps_sound", alarm_in_app_keeps_sound, False),
     ("alarm_plays_card", alarm_plays_card, False),
     ("alarm_default_radio", alarm_default_radio, False),
     ("alarm_card_fallback", alarm_card_fallback, False),
