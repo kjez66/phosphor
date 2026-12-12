@@ -535,11 +535,19 @@ static void eggAddMinutes(int m)
 // Pages
 // ---------------------------------------------------------------------------------------------------------------------
 
+// The battery percent the clock shows, or -1 for none: unknown, or full (100 % is a cell held at the top on USB, which
+// says nothing worth a glance).
+static int clockBattery()
+{
+  if (state.batt_pct < 0 || state.batt_v <= 0 || state.batt_pct >= 100) return -1;
+  return state.batt_pct;
+}
+
 // Battery level under the seconds: outline, fill by percent, the number; a bolt while charging (state.charging, which
 // the battery code infers from the voltage: the board has no charge pin).
 static void drawBatteryBadge(const DateTime &now)
 {
-  if (state.batt_pct < 0 || state.batt_v <= 0) return;
+  if (clockBattery() < 0) return;
   bool charging = state.charging;
   int pct = constrain(state.batt_pct, 0, 100);
   int x = 412, y = 122;
@@ -589,7 +597,7 @@ static ClockFace clockFace(const DateTime &now)
   return { hhmm(now), String(weekdayName(wd)) + " " + date,
            String(weekdayName(wd, true)) + " " + String(now.day) + " " + monthTitle(now.month),
            ringing ? String(L("WAKE UP!", "UYAN!")) : al.time,
-           al.lit, ringing, now.second % 2 == 0, state.batt_pct, state.charging,
+           al.lit, ringing, now.second % 2 == 0, clockBattery(), state.charging,
            String(weekdayName(wd, true)), String(weekdayName(wd)), date,
            settings::h24() ? "24H" : now.hour < 12 ? "AM" : "PM",
            al.time, al.on, now.second,
