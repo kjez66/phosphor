@@ -264,6 +264,8 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 | `GET /screen` | the current screen, raw RGB565 640×172 |
 | `POST /page` `name=clock\|radio\|weather\|timer\|study\|hourglass\|aquarium\|snow\|fire\|sea\|wave\|lava\|tools\|play\|settings` | show a page |
 | `POST /cmd` `name=radio arg=next\|stop\|toggle\|<index>` | radio control (also `vol`, `alarm`, `timer`) |
+| `POST /cmd` `name=sd arg=play\|pause\|next\|prev\|stop\|<n>\|<n>@<seconds>\|shuffle\|unshuffle\|rescan` | music from the microSD card: track `n` (from 0, in play order), optionally from a second; `rescan` reads the card again. The state JSON shows `card` (`ready`, `empty`, `nocard`), `track_count`, `source` (`card` or `stream`), `track`, `track_title`, `track_artist`, `position_s`, `duration_s` and `shuffle` |
+| `POST /cmd` `name=sdlist arg=<from>,<n>` | the card's tracks in play order, at most 50 at a time: `{"from":0,"tracks":[{"i":0,"path":"/music/..."}]}` |
 | `POST /cmd` `name=alarm arg=add 06:30 12345` | add an alarm (days: `1`=Monday .. `7`=Sunday, `once`, `daily`, `weekdays`, `weekend`); `[N ]on\|off\|HH:MM`, `[N ]days 67`, `N delete` change alarm N (from 0), `ring`, `stop` |
 | `POST /cmd` `name=theme arg=vfd\|c64\|amiga\|atari` | change the look |
 | `POST /cmd` `name=app arg=fener\|blackjack\|runner\|level\|coin\|breathe\|score\|lamp\|close` | open an app or game, or close it |

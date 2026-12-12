@@ -162,7 +162,7 @@ static void finish()
   cur = nullptr;
   if (radio_paused) {
     radio_paused = false;
-    Radio_Play(Radio_Station());
+    Radio_Resume();  // the station, or the card track where it stopped
   }
 }
 
