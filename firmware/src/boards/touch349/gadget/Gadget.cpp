@@ -661,69 +661,75 @@ static void drawVolumeBar(int x, int y)
 
 static bool radio_world = false;
 
-static void drawRadio(const DateTime &now)
+// What the radio page shows, for both kinds of look. A card track playing counts as the radio stopped.
+static RadioFaceData radioFace(const DateTime &now)
 {
-  radio_world = false;
   int st = constrain(Radio_Station(), 0, settings::stationCount() - 1);
   const RadioStation &s = settings::station(st);
-  RadioState rs = Radio_State();
-  String gname = settings::group(s.group).name;
-  gname.toUpperCase();
-
-  if (theme::current() != theme::VFD) {
-    if (theme::current() == theme::AMIGA) {
-      if (!RetroPicture_Draw("radio_amiga") && !RetroWorld_Draw()) clear();
-    } else clear(theme::current() == theme::C64 ? px::rgb(53, 40, 121) : 0);
-    RadioFaceData f;
-    f.channel = "CH " + two(st + 1); f.genre = gname; f.station = s.name; f.time = hhmm(now);
-    f.playing = rs == RadioState::Playing; f.failed = rs == RadioState::Failed;
-    f.station_index = st; f.station_count = settings::stationCount();
-    f.show_volume = volume_shown_ms && millis() - volume_shown_ms < VOLUME_SHOW_MS;
-    f.volume = Radio_Volume(); f.volume_label = L("VOL", "SES");
-    f.group = s.group; f.groups = settings::groupCount();
-    for (int i = 0; i < f.groups; i++) { f.genres[i] = settings::group(i).key; f.genres[i].toUpperCase(); }
-    switch (rs) {
-      case RadioState::Paused:  // the card only: the radio page counts it as stopped
-      case RadioState::Off: f.line = L("STOPPED: TAP TO PLAY", "DURDU · DOKUN: ÇAL"); break;  // 20 machine cells fit beside the companion
-      case RadioState::Connecting: f.line = String(L("CONNECTING", "BAĞLANIYOR")) + String("...").substring(0, (millis() / 400) % 4); break;
-      case RadioState::Failed: f.line = L("NO SIGNAL: TAP AGAIN", "BAĞLANAMADI · DOKUN"); break;
-      case RadioState::Playing: f.line = Radio_Title(); if (!f.line.length()) f.line = L("LIVE", "CANLI YAYIN"); break;
-    }
-    radio_world = true;
-    RadioFaces_Draw(f);
-    return;
+  RadioState rs = Radio_StateOf(RadioSource::Stream);
+  RadioFaceData f;
+  f.channel = "CH " + two(st + 1);
+  f.genre = settings::group(s.group).name;
+  f.genre.toUpperCase();
+  f.station = s.name;
+  f.time = hhmm(now);
+  f.playing = rs == RadioState::Playing;
+  f.failed = rs == RadioState::Failed;
+  f.station_index = st;
+  f.station_count = settings::stationCount();
+  f.show_volume = volume_shown_ms && millis() - volume_shown_ms < VOLUME_SHOW_MS;
+  f.volume = Radio_Volume();
+  f.volume_label = L("VOL", "SES");
+  f.group = s.group;
+  f.groups = settings::groupCount();
+  for (int i = 0; i < f.groups; i++) {
+    f.genres[i] = settings::group(i).key;
+    f.genres[i].toUpperCase();
   }
+  String dots = String("...").substring(0, (millis() / 400) % 4);
+  switch (rs) {
+    case RadioState::Paused:  // never for a stream
+    case RadioState::Off:
+      f.line = L("STOPPED: TAP TO PLAY", "DURDU · DOKUN: ÇAL");  // 20 machine cells fit beside the companion
+      f.line_vfd = L("STOPPED · TAP TO PLAY", "DURDU · ÇALMAK İÇİN DOKUN");
+      break;
+    case RadioState::Connecting:
+      f.line = f.line_vfd = String(L("CONNECTING", "BAĞLANIYOR")) + dots;
+      break;
+    case RadioState::Failed:
+      f.line = L("NO SIGNAL: TAP AGAIN", "BAĞLANAMADI · DOKUN");
+      f.line_vfd = L("NO SIGNAL · TAP TO RETRY", "BAĞLANAMADI · TEKRAR DOKUN");
+      break;
+    case RadioState::Playing:
+      f.line = Radio_Title();
+      if (!f.line.length()) f.line = L("LIVE", "CANLI YAYIN");
+      f.line_vfd = f.line;
+      break;
+  }
+  return f;
+}
+
+// The radio page (and the music page) in the VFD look.
+static void drawRadioVfd(const RadioFaceData &f)
+{
   clear();
-  text(("CH " + two(st + 1)).c_str(), 16, 10, 2, DIM_INK);
-  text(gname.c_str(), 96, 10, 2, LIT_INK);
-  text("STEREO", 440, 10, 2, rs == RadioState::Playing ? HOT_INK : GHOST_INK);
-  text(hhmm(now).c_str(), 568, 10, 2, DIM_INK);
+  text(f.channel.c_str(), 16, 10, 2, DIM_INK);
+  text(f.genre.c_str(), 96, 10, 2, LIT_INK);
+  text("STEREO", 440, 10, 2, f.playing ? HOT_INK : GHOST_INK);
+  text(f.time.c_str(), 568, 10, 2, DIM_INK);
 
   bool slot = RadioFace_Slot();  // the companion left of the equalizer takes the right end of the name and dial
   int right = slot ? 336 : 400;
   char name[17];
-  snprintf(name, sizeof(name), slot ? "%-13.13s" : "%-16s", s.name.c_str());
+  snprintf(name, sizeof(name), slot ? "%-13.13s" : "%-16s", f.station.c_str());
   text(name, 16, 36, 4, 3, { LIT, HALO, GHOST });
 
   // line under the name: volume while it changes, else what is playing
-  if (volume_shown_ms && millis() - volume_shown_ms < VOLUME_SHOW_MS) {
+  if (f.show_volume) {
     drawVolumeBar(16, 78);
   } else {
-    String line;
-    Ink ink = DIM_INK;
-    switch (rs) {
-      case RadioState::Paused:
-      case RadioState::Off: line = L("STOPPED · TAP TO PLAY", "DURDU · ÇALMAK İÇİN DOKUN"); break;
-      case RadioState::Connecting: line = String(L("CONNECTING", "BAĞLANIYOR")) + String("...").substring(0, (millis() / 400) % 4); break;
-      case RadioState::Failed:
-        line = L("NO SIGNAL · TAP TO RETRY", "BAĞLANAMADI · TEKRAR DOKUN");
-        ink = HOT_INK;
-        break;
-      case RadioState::Playing:
-        line = Radio_Title();
-        if (!line.length()) line = L("LIVE", "CANLI YAYIN");
-        break;
-    }
+    const String &line = f.line_vfd;
+    Ink ink = f.failed ? HOT_INK : DIM_INK;
     int w = textWidth(line.c_str(), 2), box = right + 12 - 16;
     clip(16, 70, right + 12, 100);
     if (w <= box) {
@@ -741,7 +747,7 @@ static void drawRadio(const DateTime &now)
     bool major = (x - 16) % 64 == 0;
     rect(x, major ? 106 : 110, major ? 2 : 1, major ? 10 : 6, major ? DIM : GHOST);
   }
-  int nx = 16 + st * (right - 16) / max(settings::stationCount() - 1, 1);
+  int nx = 16 + f.station_index * (right - 16) / max(f.station_count - 1, 1);
   rect(nx - 3, 100, 6, 22, HOTH);
   rect(nx - 1, 102, 2, 18, HOT);
 
@@ -749,15 +755,33 @@ static void drawRadio(const DateTime &now)
   RadioFace_DrawEq();
 
   // genre presets
-  for (int i = 0; i < settings::groupCount(); i++) {
+  for (int i = 0; i < f.groups; i++) {
     int x = 16 + i * 87;
-    bool cur = i == s.group;
+    bool cur = i == f.group;
     frame(x, 136, 83, 28, cur ? DIM : GHOST);
-    String key = settings::group(i).key;
-    key.toUpperCase();
-    const char *n = key.c_str();
+    const char *n = f.genres[i].c_str();
     text(n, x + 41 - textWidth(n, 2) / 2, 143, 2, cur ? LIT_INK : GHOST_INK);
   }
+}
+
+// The backdrop behind the machine looks' radio and music pages.
+static void radioBackdrop()
+{
+  if (theme::current() == theme::AMIGA) {
+    if (!RetroPicture_Draw("radio_amiga") && !RetroWorld_Draw()) clear();
+  } else clear(theme::current() == theme::C64 ? px::rgb(53, 40, 121) : 0);
+}
+
+static void drawRadio(const DateTime &now)
+{
+  RadioFaceData f = radioFace(now);
+  radio_world = theme::current() != theme::VFD;
+  if (!radio_world) {
+    drawRadioVfd(f);
+    return;
+  }
+  radioBackdrop();
+  RadioFaces_Draw(f);
 }
 
 // The sky over the desk, one 100x34 dot matrix (4 px pitch) right of the readings: the weather itself fills it, a
@@ -1515,7 +1539,7 @@ void Gadget_Render(const DateTime &now)
   bool full = state.mode == Mode::App && Apps_FullScreen();  // the lamp is one color all over
   if (state.mode != Mode::Hourglass && !full) theme::decorate();
   if (bannerOn() && !ringing && !full) ClockFaces_Banner(banner);  // the hourglass stands alone on black, no machine border
-  if (state.mode == Mode::Radio && radio_world) RadioFaces_Border();
+  if (state.mode == Mode::Radio && radio_world) RadioFaces_Border(Radio_StateOf(RadioSource::Stream) == RadioState::Playing);
 }
 
 static uint32_t frameMsBase(Mode m);
