@@ -174,6 +174,41 @@ def pause_holds(d, opts):
     check(ok, f"position {s.get('position_s')} did not grow from {pos}")
 
 
+def sound_moves(d, what):
+    s, ok = d.wait_for(lambda s: s.get("radio") == "playing" and s.get("duration_s", 0) > 0
+                       and s.get("position_s", 0) >= 3, 15)
+    check(ok, f"{what}: radio {s.get('radio')!r}, track {s.get('track')}, position {s.get('position_s')}, "
+              f"duration {s.get('duration_s')}")
+
+
+def stop_while_paused(d, opts):
+    # the library's stopSong() leaves a paused file open: a remount after it broke every read
+    need_tracks(d, 2)
+    play_card(d, "0")
+    time.sleep(3)
+    d.cmd("sd", "pause")
+    d.wait_for(lambda s: s.get("radio") == "paused", 3)
+    d.cmd("sd", "stop")
+    d.wait_for(lambda s: s.get("radio") == "off", 3)
+    d.cmd("sd", "rescan")
+    d.wait_for(lambda s: s.get("card") == "ready", 30)
+    d.cmd("sd", "1")
+    sound_moves(d, "after stop while paused and a rescan")
+
+
+def next_while_paused(d, opts):
+    # each skip from a paused track used to leave a file open; the card allows 5
+    n = need_tracks(d, 2)
+    play_card(d, "0")
+    for i in range(7):
+        time.sleep(2)
+        d.cmd("sd", "pause")
+        d.wait_for(lambda s: s.get("radio") == "paused", 3)
+        d.cmd("sd", "next")
+        d.wait_for(lambda s, t=(i + 1) % n: s.get("track") == t, 5)
+    sound_moves(d, "after 7 skips from a pause")
+
+
 def next_prev_wrap(d, opts):
     n = need_tracks(d, 2)
     play_card(d, "0")
@@ -263,6 +298,79 @@ def card_pulled(d, opts):
     d.cmd("sd", "rescan")
 
 
+def page(d, name):
+    code, body = d.request("POST", "/page", urlencode({"name": name}), {
+        "X-Phosphor": "1", "Content-Type": "application/x-www-form-urlencoded"})
+    check(code == 200, f"/page {name}: HTTP {code} {body.decode(errors='replace').strip()}")
+    time.sleep(0.5)
+    code, body = d.request("GET", "/status")
+    return json.loads(body)["mode"]
+
+
+def tap(d, x, y, kind="tap"):
+    d.cmd("touch", f"{kind},{x},{y}")
+    time.sleep(0.3)
+
+
+def page_exists(d, opts):
+    check(page(d, "music") == "music", "/status mode is not music")
+
+
+def page_tap_keys(d, opts):
+    need_tracks(d, 2)
+    d.cmd("sd", "stop")
+    page(d, "music")
+    tap(d, 145, 150)  # PLAY key: keys sit at x 16+87i .. 99+87i, y 136..164
+    s, ok = d.wait_for(lambda s: s.get("radio") == "playing" and s.get("source") == "card", 15)
+    check(ok, f"PLAY key: radio {s.get('radio')!r}, source {s.get('source')!r}")
+    track = s["track"]
+    tap(d, 232, 150)  # NEXT
+    n = s["track_count"]
+    s, ok = d.wait_for(lambda s: s.get("track") == (track + 1) % n and s.get("radio") == "playing", 10)
+    check(ok, f"NEXT key: track {s.get('track')}, expected {(track + 1) % n}")
+    was = s["shuffle"]
+    tap(d, 319, 150)  # SHUF
+    s, ok = d.wait_for(lambda s: s.get("shuffle") == (not was), 5)
+    check(ok, "SHUF key did not toggle shuffle")
+    tap(d, 319, 150)
+    tap(d, 100, 60)  # anywhere above the keys: pause
+    s, ok = d.wait_for(lambda s: s.get("radio") == "paused", 5)
+    check(ok, f"tap: radio {s.get('radio')!r}, expected paused")
+    d.cmd("sd", "stop")
+
+
+def page_hold_rescans(d, opts):
+    n = need_tracks(d)
+    page(d, "music")
+    tap(d, 100, 60, "hold")
+    s, ok = d.wait_for(lambda s: s.get("card") == "ready", 30)
+    check(ok, f"card {s.get('card')!r} after the hold")
+    check(s["track_count"] == n, f"track_count {s['track_count']}, was {n}")
+
+
+def settings_lists_music(d, opts):
+    code, body = d.request("GET", "/settings")
+    check(code == 200 and b"'music'" in body, "the web settings page has no 'music' page")
+
+
+def old_page_names(d, opts):
+    for name in ("radio", "weather", "settings", "clock"):
+        check(page(d, name) == name, f"/page {name} shows another page")
+
+
+def remembers_track(d, opts):
+    n = need_tracks(d, 6)
+    play_card(d, "5")
+    time.sleep(4)  # the playing track is saved every 2 s
+    d.cmd("sd", "stop")
+    input("  restart the board (RESET or power), wait for the clock, then press Enter ")
+    page(d, "music")
+    tap(d, 145, 150)  # PLAY
+    s, ok = d.wait_for(lambda s: s.get("radio") == "playing" and s.get("source") == "card", 20)
+    check(ok, f"radio {s.get('radio')!r} after PLAY")
+    check(s["track"] == 5, f"started at track {s['track']}, expected 5 of {n}")
+
+
 def stop_all(d, opts):
     d.cmd("sd", "stop")
     s, ok = d.wait_for(lambda s: s.get("radio") == "off", 5)
@@ -276,12 +384,20 @@ TESTS = [
     ("advances_at_eof", advances_at_eof, False),
     ("pause_holds", pause_holds, False),
     ("next_prev_wrap", next_prev_wrap, False),
+    ("stop_while_paused", stop_while_paused, False),
+    ("next_while_paused", next_while_paused, False),
     ("shuffle_keeps_track", shuffle_keeps_track, False),
     ("m4a_after_stream", m4a_after_stream, False),
     ("app_resumes_card", app_resumes_card, False),
     ("all_bad_files", all_bad_files, False),
     ("play_after_boot", play_after_boot, True),
     ("card_pulled", card_pulled, True),
+    ("remembers_track", remembers_track, True),
+    ("page_exists", page_exists, False),
+    ("page_tap_keys", page_tap_keys, False),
+    ("page_hold_rescans", page_hold_rescans, False),
+    ("settings_lists_music", settings_lists_music, False),
+    ("old_page_names", old_page_names, False),
     ("stop_all", stop_all, False),
 ]
 

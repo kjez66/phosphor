@@ -50,6 +50,7 @@ static volatile int track = 0;
 static volatile bool shuffled = false;
 static volatile bool card_eof = false, card_open_failed = false;
 static volatile uint32_t pos_s = 0, len_s = 0, resume_s = 0;
+static char prefer_path[256] = "";  // under cmd_mux: the track to make current after a load
 static volatile int want_station = 3;
 static volatile int station = 3;
 static char want_url[256] = "", url_cur[256] = "";  // set by the UI thread, copied by the radio task
@@ -432,6 +433,14 @@ static void connect(int idx)
 static uint32_t track_start_ms = 0;
 static int card_fails = 0;
 
+// The library's stopSong() closes the file only while it runs: a paused track stopped as it is stays open, and the
+// next remount of the card then fails every read. So a pause ends before anything stops it.
+static uint32_t stopAudio()
+{
+  if (rstate == RadioState::Paused) audio->pauseResume();
+  return audio->stopSong();
+}
+
 // Opens track t (play order) at start_s; a file that will not open is handled as a failed track by the task loop.
 static void cardConnect(int t, uint32_t start_s)
 {
@@ -484,6 +493,13 @@ static bool cardReady(void (*pump)())
   CardStatus st = SdCard_Load(pump);
   track_count = Playlist_Count();
   if (shuffled) Playlist_Shuffle(true, esp_random);
+  char want[256];
+  portENTER_CRITICAL(&cmd_mux);
+  strlcpy(want, prefer_path, sizeof(want));
+  portEXIT_CRITICAL(&cmd_mux);
+  int t = want[0] ? Playlist_Find(want) : -1;
+  if (t < 0 && track >= track_count) t = 0;  // the old index is past the end of this card's list
+  if (t >= 0) track = t;
   card_status = st;
   return st == CardStatus::Ready;
 }
@@ -530,6 +546,7 @@ static void radioTask(void *)
           stream_cmds--;
           portEXIT_CRITICAL(&cmd_mux);
           if (!on) break;
+          if (rstate == RadioState::Paused) stopAudio();  // a paused card track: close its file first
           retries = 0;
           last_ok_ms = millis();
           connect(c.arg);
@@ -540,7 +557,7 @@ static void radioTask(void *)
           stream_cmds--;
           portEXIT_CRITICAL(&cmd_mux);
           bool card_on = source == RadioSource::Card && rstate != RadioState::Off && rstate != RadioState::Failed;
-          uint32_t at = audio->stopSong();  // seconds into the file
+          uint32_t at = stopAudio();  // seconds into the file
           if (card_on) resume_s = at;
           card_eof = false;
           rstate = RadioState::Off;
@@ -548,7 +565,7 @@ static void radioTask(void *)
         }
         case CmdKind::CardRescan:
           if (source == RadioSource::Card && rstate != RadioState::Off) {
-            audio->stopSong();
+            stopAudio();
             rstate = RadioState::Off;
             want_on = false;
           }
@@ -562,14 +579,16 @@ static void radioTask(void *)
           bool on = want_on;
           portEXIT_CRITICAL(&cmd_mux);
           if (!on) break;  // a later Stop wins, as for streams
-          if (source == RadioSource::Stream && rstate != RadioState::Off) audio->stopSong();
+          if (rstate != RadioState::Off) stopAudio();  // a stream, or a paused track
           rstate = RadioState::Connecting;
           if (!cardReady(nullptr)) {
             rstate = RadioState::Off;
             want_on = false;
             break;
           }
-          int t = c.arg >= 0 && c.arg < Playlist_Count() ? c.arg : 0;
+          int n = Playlist_Count();
+          int t = c.arg == -1 ? track : c.arg;
+          if (t < 0 || t >= n) t = 0;
           card_fails = 0;
           cardConnect(t, c.start_s == RESUME_HERE ? resume_s : c.start_s);
           break;
@@ -578,7 +597,7 @@ static void radioTask(void *)
           portENTER_CRITICAL(&cmd_mux);
           stream_cmds--;
           portEXIT_CRITICAL(&cmd_mux);
-          if (source == RadioSource::Stream && rstate != RadioState::Off) audio->stopSong();
+          if (rstate != RadioState::Off) stopAudio();
           if (!cardReady(nullptr)) {
             rstate = RadioState::Off;
             want_on = false;
@@ -791,8 +810,15 @@ void Radio_CardPause()
     want_on = rstate == RadioState::Paused;  // the task confirms
     post({ CmdKind::CardPause, 0, 0 }, false);
   } else {
-    Radio_PlayCard(track, 0);
+    Radio_PlayCard(-1, 0);
   }
+}
+
+void Radio_CardPrefer(const char *path)
+{
+  portENTER_CRITICAL(&cmd_mux);
+  strlcpy(prefer_path, path ? path : "", sizeof(prefer_path));
+  portEXIT_CRITICAL(&cmd_mux);
 }
 
 void Radio_CardShuffle(bool on)

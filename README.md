@@ -50,6 +50,16 @@ Up to seven genre buttons; tap one again for the next station. The dancers and t
 Find stations on the settings page through [Radio Browser](https://www.radio-browser.info) or paste your own stream
 (MP3 and AAC). The alarms wake you with it.
 
+## Music from the microSD card
+
+Put MP3s on a microSD card (FAT32; cards over 32 GB come as exFAT and need reformatting) in a `music` folder, or
+anywhere on the card if it has no `music` folder, and slide it into the board's slot. The **Music** page, next to the
+radio, plays them in the radio's four looks: the keys under the title are back, play/pause, next and shuffle, a tap
+anywhere else plays or pauses, and holding the title reads the card again. It plays `.mp3`, `.aac`, `.m4a` and
+`.wav`, up to 2000 tracks, in name order (`2 song` before `10 song`, folders together) or shuffled. Each track is
+followed by the next; an app or game with sound pauses the music and it goes on where it stopped. After a restart
+the page starts at the track played last.
+
 ## Alarms
 
 Up to eight alarms, each on the days you choose: one at 06:30 on weekdays and another at 09:00 on the weekend, say,
@@ -204,6 +214,9 @@ desk, leaning back 30°. The bottom edge sits in a groove and the back rests on 
 - **`desk.local` does not open:** be on the same Wi-Fi as the board. Some Android phones cannot open `.local`: use a
   computer, or the board's IP address.
 - **A station does not play:** use Test on the settings page. MP3 and AAC streams are tested.
+- **The music page says NO CARD:** the card must be FAT32 (cards over 32 GB come as exFAT: reformat them as FAT32).
+  Push it in until it clicks, then hold the title on the music page to read it again. **NO MP3 ON THE CARD:** put
+  `.mp3`, `.aac`, `.m4a` or `.wav` files in a `music` folder (FLAC and OGG do not play).
 - **The screen goes dark at night by itself:** that is **Screen off at night**; a tap wakes it for a minute. Change the
   hours or switch it off on the settings page or in **Settings > Screen off**.
 - **An alarm did not ring:** check on the settings page that it is on and that today is one of its days. A one-off
@@ -262,7 +275,7 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 |---|---|
 | `GET /status` | JSON status (IP, page, battery, ...) |
 | `GET /screen` | the current screen, raw RGB565 640×172 |
-| `POST /page` `name=clock\|radio\|weather\|timer\|study\|hourglass\|aquarium\|snow\|fire\|sea\|wave\|lava\|tools\|play\|settings` | show a page |
+| `POST /page` `name=clock\|radio\|music\|weather\|timer\|study\|hourglass\|aquarium\|snow\|fire\|sea\|wave\|lava\|tools\|play\|settings` | show a page |
 | `POST /cmd` `name=radio arg=next\|stop\|toggle\|<index>` | radio control (also `vol`, `alarm`, `timer`) |
 | `POST /cmd` `name=sd arg=play\|pause\|next\|prev\|stop\|<n>\|<n>@<seconds>\|shuffle\|unshuffle\|rescan` | music from the microSD card: track `n` (from 0, in play order), optionally from a second; `rescan` reads the card again. The state JSON shows `card` (`ready`, `empty`, `nocard`), `track_count`, `source` (`card` or `stream`), `track`, `track_title`, `track_artist`, `position_s`, `duration_s` and `shuffle` |
 | `POST /cmd` `name=sdlist arg=<from>,<n>` | the card's tracks in play order, at most 50 at a time: `{"from":0,"tracks":[{"i":0,"path":"/music/..."}]}` |
