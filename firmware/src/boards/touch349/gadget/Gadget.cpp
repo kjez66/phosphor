@@ -1770,6 +1770,13 @@ String Gadget_Command(const String &name, const String &arg)
     state.dirty = true;
     return "ok";
   }
+  if (name == "sd") {  // the music card: "rescan" = mount and list the tracks again
+    if (arg == "rescan") {
+      Radio_CardRescan();
+      return "{\"ok\":true}";
+    }
+    return "{\"error\":\"rescan\"}";
+  }
   if (name == "radio") {
     if (arg == "stop") {
       Radio_Stop();
@@ -1865,6 +1872,11 @@ String Gadget_Command(const String &name, const String &arg)
   json += jsonString(settings::station(Radio_Station()).name);
   json += ",\"title\":";
   json += jsonString(Radio_Title());
+  static const char *const CARD[] = { "unknown", "nocard", "empty", "ready" };
+  json += ",\"card\":\"";
+  json += CARD[(int)Radio_Card()];
+  json += "\",\"track_count\":";
+  json += Radio_TrackCount();
   json += ",";
   json += nums;
   json += alarms;
