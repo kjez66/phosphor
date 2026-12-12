@@ -60,6 +60,10 @@ anywhere else plays or pauses, and holding the title reads the card again. It pl
 followed by the next; an app or game with sound pauses the music and it goes on where it stopped. After a restart
 the page starts at the track played last.
 
+**Alarm sound** (on the settings page under Alarm, or **Settings > Alarm sound** on the board) picks what it
+plays: the radio, or the music card, which plays the track on the Music page from its start. With no card, no tracks
+on it or a track that will not play, the alarm plays the radio instead.
+
 ## One page, four machines
 
 ![The snowy cabin, the fireplace and the weather in the VFD, C64-style, Amiga-style and 2600-style looks](media/readme/machines.png)

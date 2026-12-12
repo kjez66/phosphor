@@ -371,6 +371,76 @@ def remembers_track(d, opts):
     check(s["track"] == 5, f"started at track {s['track']}, expected 5 of {n}")
 
 
+def settings_post(d, body):
+    code, data = d.request("POST", "/api/settings", body, {"X-Phosphor": "1", "Content-Type": "text/plain"})
+    check(code == 200, f"/api/settings {body.strip()!r}: HTTP {code} {data.decode(errors='replace').strip()}")
+
+
+def settings_text(d):
+    code, data = d.request("GET", "/api/settings")
+    return data.decode()
+
+
+def alarm_reset(d):
+    d.cmd("alarm", "stop")
+    settings_post(d, "alarm_sound=radio\n")
+
+
+def setting_roundtrip(d, opts):
+    try:
+        settings_post(d, "alarm_sound=card\n")
+        check("alarm_sound=card" in settings_text(d).splitlines(), "no line alarm_sound=card in the settings")
+        check(d.state().get("alarm_sound") == "card", f"state alarm_sound {d.state().get('alarm_sound')!r}")
+        settings_post(d, "alarm_sound=bogus\n")
+        check("alarm_sound=radio" in settings_text(d).splitlines(), "an unknown value did not read back as radio")
+    finally:
+        alarm_reset(d)
+
+
+def alarm_plays_card(d, opts):
+    need_tracks(d, 2)
+    vol = d.state()["volume"]
+    try:
+        settings_post(d, "alarm_sound=card\n")
+        play_card(d, "1")
+        d.cmd("sd", "stop")
+        d.wait_for(lambda s: s.get("radio") == "off", 5)
+        d.cmd("alarm", "ring")
+        s, ok = d.wait_for(lambda s: s.get("radio") == "playing" and s.get("source") == "card", 15)
+        check(ok, f"alarm: radio {s.get('radio')!r}, source {s.get('source')!r}")
+        check(s["track"] == 1 and s["ringing"], f"track {s['track']}, ringing {s['ringing']}")
+        d.cmd("alarm", "stop")
+        s, ok = d.wait_for(lambda s: s.get("radio") == "off", 5)
+        check(ok, f"radio {s.get('radio')!r} after the alarm stopped")
+        check(s["volume"] == vol, f"volume {s['volume']}, was {vol}")
+    finally:
+        alarm_reset(d)
+
+
+def alarm_default_radio(d, opts):
+    try:
+        settings_post(d, "alarm_sound=radio\n")
+        d.cmd("alarm", "ring")
+        s, ok = d.wait_for(lambda s: s.get("radio") in ("connecting", "playing") and s.get("source") == "stream", 15)
+        check(ok, f"alarm: radio {s.get('radio')!r}, source {s.get('source')!r}")
+    finally:
+        alarm_reset(d)
+
+
+def alarm_card_fallback(d, opts):
+    try:
+        settings_post(d, "alarm_sound=card\n")
+        d.cmd("sd", "root:/no-such-folder")
+        d.wait_for(lambda s: s.get("card") in ("empty", "nocard"), 30)
+        d.cmd("alarm", "ring")
+        s, ok = d.wait_for(lambda s: s.get("radio") in ("connecting", "playing") and s.get("source") == "stream", 15)
+        check(ok, f"alarm with an empty card: radio {s.get('radio')!r}, source {s.get('source')!r}")
+    finally:
+        alarm_reset(d)
+        d.cmd("sd", "rescan")
+        d.wait_for(lambda s: s.get("card") == "ready", 30)
+
+
 def stop_all(d, opts):
     d.cmd("sd", "stop")
     s, ok = d.wait_for(lambda s: s.get("radio") == "off", 5)
@@ -398,6 +468,10 @@ TESTS = [
     ("page_hold_rescans", page_hold_rescans, False),
     ("settings_lists_music", settings_lists_music, False),
     ("old_page_names", old_page_names, False),
+    ("setting_roundtrip", setting_roundtrip, False),
+    ("alarm_plays_card", alarm_plays_card, False),
+    ("alarm_default_radio", alarm_default_radio, False),
+    ("alarm_card_fallback", alarm_card_fallback, False),
     ("stop_all", stop_all, False),
 ]
 

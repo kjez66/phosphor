@@ -109,6 +109,7 @@ static bool snoozed = false;        // silenced for SNOOZE_MIN minutes, then it 
 static uint32_t snooze_end_ms = 0;
 static int snooze_at = 0;           // that moment as a minute of the day, for the clock
 static int tick_minute = 0;         // minute of the day at the last tick
+static bool alarm_on_card = false;  // the ringing alarm plays the music card (alarm_sound=card)
 #define ALARM_MAX_MS (30 * 60 * 1000UL)
 #define ALARM_RADIO_GRACE_MS 12000
 #define SNOOZE_MIN 10
@@ -271,7 +272,10 @@ static void startAlarm()
   state.dirty = true;
   if (!Radio_On()) {
     radio_by_alarm = true;
-    Radio_Play(Radio_Station());
+    CardStatus cs = Radio_Card();
+    alarm_on_card = settings::alarmCard() && cs != CardStatus::NoCard && cs != CardStatus::Empty;
+    if (alarm_on_card) Radio_PlayCard(-1);  // the music page's track, from its start
+    else Radio_Play(Radio_Station());
     Radio_RampVolume(60000);
   }
 }
@@ -1310,6 +1314,13 @@ static void musicTick()
   static String saved;
   if (millis() - checked_ms < 2000) return;
   checked_ms = millis();
+  // An alarm set to the card has it read ahead (at boot, or when the setting is switched on): a big card takes longer
+  // to scan than the alarm waits before it beeps.
+  static bool alarm_card = false;
+  if (settings::alarmCard() != alarm_card) {
+    alarm_card = settings::alarmCard();
+    if (alarm_card && Radio_Card() == CardStatus::Unknown) Radio_CardRescan();
+  }
   if (Radio_StateOf(RadioSource::Card) != RadioState::Playing) return;
   String path = Radio_TrackPath();
   if (path == saved) return;
@@ -1343,6 +1354,13 @@ void Gadget_Tick(const DateTime &now)
   if (snoozed && (int32_t)(millis() - snooze_end_ms) >= 0) startAlarm();
   if (ringing) {
     uint32_t t = millis() - ring_start_ms;
+    if (radio_by_alarm && alarm_on_card) {  // the card is missing, empty or will not play: the radio instead
+      CardStatus cs = Radio_Card();
+      if (cs == CardStatus::NoCard || cs == CardStatus::Empty || Radio_StateOf(RadioSource::Card) == RadioState::Failed) {
+        alarm_on_card = false;
+        Radio_Play(Radio_Station());  // the volume ramp goes on
+      }
+    }
     if (t > ALARM_MAX_MS) {
       stopAlarm();
     } else if ((!radio_by_alarm || Radio_State() != RadioState::Playing) && t > ALARM_RADIO_GRACE_MS &&
@@ -1912,6 +1930,8 @@ String Gadget_Command(const String &name, const String &arg)
   music += Radio_TrackLenS();
   music += ",\"shuffle\":";
   music += Radio_CardShuffled() ? "true," : "false,";
+  music += "\"alarm_sound\":\"";
+  music += settings::alarmCard() ? "card\"," : "radio\",";
   char json[1400];
   snprintf(json, sizeof(json),
            "{\"theme\":\"%s\",\"natural_scenes\":%s,\"radio\":\"%s\",\"station\":%d,\"station_name\":\"%s\",\"title\":\"%s\",%s\"volume\":%d,"
