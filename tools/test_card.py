@@ -445,6 +445,47 @@ def alarm_card_fallback(d, opts):
         d.wait_for(lambda s: s.get("card") == "ready", 30)
 
 
+def card_read_stops(d, opts):
+    # the card stops answering mid-track (pulled): the player must notice, not show "playing" in silence
+    need_tracks(d, 1)
+    play_card(d, "0")
+    sound_moves(d, "before the card went away")
+    try:
+        d.cmd("sd", "yank")
+        s, ok = d.wait_for(lambda s: s.get("radio") != "playing", 60, every=2)
+        check(ok, f"still 'playing' 60 s after the card went away, position {s.get('position_s')}")
+        check(s.get("card") == "nocard" and s.get("radio") == "off",
+              f"card {s.get('card')!r}, radio {s.get('radio')!r}, expected nocard / off")
+    finally:
+        d.cmd("sd", "stop")
+        d.cmd("sd", "rescan")
+        d.wait_for(lambda s: s.get("card") == "ready", 30)
+
+
+def radio_tap_plays_station(d, opts):
+    # the radio page says STOPPED while the card plays: its toggle plays the station, it does not stop the card
+    need_tracks(d, 1)
+    play_card(d, "0")
+    d.cmd("radio", "toggle")
+    s, ok = d.wait_for(lambda s: s.get("source") == "stream" and s.get("radio") in ("connecting", "playing"), 15)
+    check(ok, f"after the radio toggle: radio {s.get('radio')!r}, source {s.get('source')!r}")
+    d.cmd("radio", "stop")
+
+
+def rescan_keeps_track(d, opts):
+    # reading the card again keeps the track just played, not the one remembered at boot
+    n = need_tracks(d, 3)
+    d.cmd("sd", "rescan")
+    s, _ = d.wait_for(lambda s: s.get("card") == "ready", 30)
+    k = (s["track"] + 1) % n
+    play_card(d, str(k))
+    d.cmd("sd", "stop")
+    d.cmd("sd", "rescan")
+    time.sleep(1)
+    s, _ = d.wait_for(lambda s: s.get("card") == "ready", 30)
+    check(s["track"] == k, f"after a rescan the track is {s['track']}, was {k}")
+
+
 def stop_all(d, opts):
     d.cmd("sd", "stop")
     s, ok = d.wait_for(lambda s: s.get("radio") == "off", 5)
@@ -472,6 +513,9 @@ TESTS = [
     ("page_hold_rescans", page_hold_rescans, False),
     ("settings_lists_music", settings_lists_music, False),
     ("old_page_names", old_page_names, False),
+    ("card_read_stops", card_read_stops, False),
+    ("radio_tap_plays_station", radio_tap_plays_station, False),
+    ("rescan_keeps_track", rescan_keeps_track, False),
     ("setting_roundtrip", setting_roundtrip, False),
     ("alarm_plays_card", alarm_plays_card, False),
     ("alarm_default_radio", alarm_default_radio, False),
