@@ -22,7 +22,7 @@ using namespace vfd;
 // Items and texts
 // ---------------------------------------------------------------------------------------------------------------------
 
-enum Item : uint8_t { THEME, CLOCK, FACE, UNITS, LANG, BRIGHT, CITY, CYCLE, AUTOPG, PAGEFX, HOLIDAYS, NIGHT, SLEEP, FLIP, PAGES, HELP, WIFI, ABOUT, ITEM_COUNT };
+enum Item : uint8_t { THEME, CLOCK, FACE, UNITS, LANG, BRIGHT, CITY, CYCLE, AUTOPG, PAGEFX, HOLIDAYS, NIGHT, SLEEP, FLIP, ALARMSND, PAGES, HELP, WIFI, ABOUT, ITEM_COUNT };
 
 struct ItemText {
   const char *en, *tr;            // in the list
@@ -44,6 +44,7 @@ static const ItemText ITEMS[ITEM_COUNT] = {
   { "NIGHT DIM", "GECE KISMA", "SCREEN DIMS AT NIGHT", "EKRAN GECE KISILIR" },
   { "SCREEN OFF", "EKRAN KAPALI", "SCREEN OFF AT NIGHT, TAP WAKES IT", "GECE EKRAN KAPALI, DOKUN AÇILSIN" },
   { "FACE DOWN", "TERS ÇEVİR", "LAID FACE DOWN: SILENT AND DARK", "YÜZÜ AŞAĞI: SESSİZ VE KARANLIK" },
+  { "ALARM SOUND", "ALARM SESİ", "WHAT THE ALARM WAKES YOU WITH", "ALARM NEYLE UYANDIRSIN" },
   { "PAGES", "SAYFALAR", "TAP THE NAME: SHOW OR HIDE", "İSME DOKUN: GÖSTER YA DA GİZLE" },
   { "HELP", "YARDIM", nullptr, nullptr },
   { "WI-FI", "WI-FI", nullptr, nullptr },
@@ -385,6 +386,7 @@ static void change(int dir)
     case NIGHT: apply((String("night=") + (settings::nightMode() + dir + settings::NIGHT_MODES) % settings::NIGHT_MODES + "\n").c_str()); break;
     case SLEEP: stepSleep(dir); break;
     case FLIP: apply(settings::flipSilence() ? "flip=0\n" : "flip=1\n"); break;
+    case ALARMSND: apply(settings::alarmCard() ? "alarm_sound=radio\n" : "alarm_sound=card\n"); break;
     case PAGES: page_sel = (page_sel + dir + Gadget_PageCount()) % Gadget_PageCount(); break;
     case HELP: help_page = (help_page + dir + HELP_COUNT) % HELP_COUNT; break;
     default: return;
@@ -542,6 +544,10 @@ static void drawValue()
     case FLIP:
       value = settings::flipSilence() ? L("ON", "AÇIK") : L("OFF", "KAPALI");
       if (settings::flipSilence()) note = L("ALARM, RADIO AND SCREEN OFF", "ALARM, RADYO VE EKRAN KAPANIR");
+      break;
+    case ALARMSND:
+      value = settings::alarmCard() ? L("MUSIC CARD", "MÜZİK KARTI") : L("RADIO", "RADYO");
+      if (settings::alarmCard()) note = L("THE MUSIC PAGE'S TRACK", "MÜZİK SAYFASINDAKİ ŞARKI");
       break;
     default: break;
   }

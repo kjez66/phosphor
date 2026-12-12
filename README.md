@@ -71,6 +71,10 @@ hours (+1) or minutes (+5) to change it, and the days to step to the next alarm 
 and turns it up slowly; if the stream does not come, it beeps. Any touch, the BOOT/PWR button or laying the board face down stops it, and it gives
 up by itself after 30 minutes.
 
+**Alarm sound** (on the settings page under the alarms, or **Settings > Alarm sound** on the board) picks what it
+plays: the radio, or the music card, which plays the track on the Music page from its start. With no card, no tracks
+on it or a track that will not play, the alarm plays the radio instead.
+
 ## One page, four machines
 
 ![The snowy cabin, the fireplace and the weather in the VFD, C64-style, Amiga-style and 2600-style looks](media/readme/machines.png)
