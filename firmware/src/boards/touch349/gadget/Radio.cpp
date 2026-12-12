@@ -2,7 +2,9 @@
 
 #include "Radio.h"
 #include <Audio.h>
+#include <SD_MMC.h>
 #include <math.h>
+#include "Playlist.h"
 
 // Waveshare ESP32-S3-Touch-LCD-3.49 audio: ES8311 DAC on the main I2C bus, I2S pins as in the vendor demo.
 #define I2S_MCLK_PIN 7
@@ -22,7 +24,20 @@ static void (*amp)(bool) = nullptr;
 static Audio *audio = nullptr;
 static volatile bool ready = false;
 
-static volatile bool cmd_pending = false;
+// Commands from the UI thread to the radio task, in order. A stream URL rides beside the queue in want_url, under
+// cmd_mux, so the task never copies a URL that a second Radio_Play is rewriting (the latest URL wins).
+// stream_cmds counts the play/stop commands not yet taken, so Radio_State() answers at once after a call.
+enum class CmdKind : uint8_t { Stop, Play, CardRescan };
+struct RadioCmd {
+  CmdKind kind;
+  int16_t arg;       // Play: station index, -1 = a test URL
+  uint32_t start_s;  // card tracks (later): where to start
+};
+static QueueHandle_t cmd_q = nullptr;
+static portMUX_TYPE cmd_mux = portMUX_INITIALIZER_UNLOCKED;
+static volatile int stream_cmds = 0;
+static volatile CardStatus card_status = CardStatus::Unknown;
+static volatile int track_count = 0;
 static volatile bool want_on = false;
 static volatile int want_station = 3;
 static volatile int station = 3;
@@ -396,6 +411,29 @@ static void connect(int idx)
   audio->connecttohost(url_cur);
 }
 
+// Keeps a stream fed while the card is scanned (SdCard_Load calls it every few directory entries).
+static void pumpStream()
+{
+  if (rstate == RadioState::Connecting || rstate == RadioState::Playing) {
+    applyVolume();
+    audio->loop();
+  }
+}
+
+static void post(RadioCmd c, bool stream)
+{
+  if (stream) {
+    portENTER_CRITICAL(&cmd_mux);
+    stream_cmds++;
+    portEXIT_CRITICAL(&cmd_mux);
+  }
+  if (xQueueSend(cmd_q, &c, 0) != pdTRUE && stream) {  // 8 waiting: this one is dropped
+    portENTER_CRITICAL(&cmd_mux);
+    stream_cmds--;
+    portEXIT_CRITICAL(&cmd_mux);
+  }
+}
+
 static void radioTask(void *)
 {
   uint32_t last_ok_ms = 0;
@@ -403,16 +441,38 @@ static void radioTask(void *)
   bool amp_on = false;
   static int16_t beep_buf[480 * 2];
   for (;;) {
-    if (cmd_pending) {
-      cmd_pending = false;
-      if (want_on) {
-        retries = 0;
-        last_ok_ms = millis();
-        strlcpy(url_cur, want_url, sizeof(url_cur));
-        connect(want_station);
-      } else {
-        audio->stopSong();
-        rstate = RadioState::Off;
+    RadioCmd c;
+    while (xQueueReceive(cmd_q, &c, 0) == pdTRUE) {
+      switch (c.kind) {
+        case CmdKind::Play: {
+          // A Stop asked for after this Play wins, as with the single command slot before the queue: the boot
+          // selects the saved station with Play + Stop, and connecting then (no network yet) asserts in lwIP.
+          portENTER_CRITICAL(&cmd_mux);
+          bool on = want_on;
+          if (on) strlcpy(url_cur, want_url, sizeof(url_cur));
+          stream_cmds--;
+          portEXIT_CRITICAL(&cmd_mux);
+          if (!on) break;
+          retries = 0;
+          last_ok_ms = millis();
+          connect(c.arg);
+          break;
+        }
+        case CmdKind::Stop:
+          portENTER_CRITICAL(&cmd_mux);
+          stream_cmds--;
+          portEXIT_CRITICAL(&cmd_mux);
+          audio->stopSong();
+          rstate = RadioState::Off;
+          break;
+        case CmdKind::CardRescan: {
+          card_status = CardStatus::Unknown;
+          CardStatus st = SdCard_Load(pumpStream);
+          track_count = Playlist_Count();
+          card_status = st;
+          last_ok_ms = millis();  // the scan is not a stalled stream
+          break;
+        }
       }
     }
     bool streaming = rstate == RadioState::Connecting || rstate == RadioState::Playing;
@@ -484,6 +544,7 @@ void Radio_Begin(I2cMasterBus *i2c, void (*amp_fn)(bool))
   audio->setConnectionTimeout(3000, 6000);
   audio->setVolumeSteps(100);
   audio->setVolume(volume_pct);
+  cmd_q = xQueueCreate(8, sizeof(RadioCmd));
   xTaskCreatePinnedToCore(radioTask, "radio", 8192, nullptr, 3, nullptr, 0);
   ready = true;
   Serial.println("radio: ready");
@@ -496,26 +557,31 @@ void Radio_Play(int idx)
   if (idx < 0 || idx >= settings::stationCount()) {
     return;
   }
-  strlcpy(want_url, settings::station(idx).url.c_str(), sizeof(want_url));
+  const char *url = settings::station(idx).url.c_str();
+  portENTER_CRITICAL(&cmd_mux);
+  strlcpy(want_url, url, sizeof(want_url));
   want_station = idx;
   station = idx;
   want_on = true;
-  cmd_pending = true;
+  portEXIT_CRITICAL(&cmd_mux);
+  post({ CmdKind::Play, (int16_t)idx, 0 }, true);
 }
 
 void Radio_PlayUrl(const char *url)
 {
+  portENTER_CRITICAL(&cmd_mux);
   strlcpy(want_url, url, sizeof(want_url));
   want_station = -1;
   want_on = true;
-  cmd_pending = true;
+  portEXIT_CRITICAL(&cmd_mux);
+  post({ CmdKind::Play, -1, 0 }, true);
 }
 
 void Radio_Stop()
 {
-  want_on = false;
   ramp_ms = 0;
-  cmd_pending = true;
+  want_on = false;
+  post({ CmdKind::Stop, 0, 0 }, true);
 }
 
 void Radio_Toggle()
@@ -527,9 +593,18 @@ void Radio_Toggle()
   }
 }
 
-RadioState Radio_State() { return cmd_pending ? (want_on ? RadioState::Connecting : RadioState::Off) : (RadioState)rstate; }
+RadioState Radio_State() { return stream_cmds > 0 ? (want_on ? RadioState::Connecting : RadioState::Off) : (RadioState)rstate; }
 bool Radio_On() { return want_on; }
 int Radio_Station() { return station; }
+
+CardStatus Radio_Card() { return card_status; }
+int Radio_TrackCount() { return track_count; }
+
+void Radio_CardRescan()
+{
+  card_status = CardStatus::Unknown;  // "unknown" until the scan ends
+  post({ CmdKind::CardRescan, 0, 0 }, false);
+}
 
 String Radio_Title()
 {

@@ -1590,6 +1590,13 @@ String Gadget_Command(const String &name, const String &arg)
     state.dirty = true;
     return "ok";
   }
+  if (name == "sd") {  // the music card: "rescan" = mount and list the tracks again
+    if (arg == "rescan") {
+      Radio_CardRescan();
+      return "{\"ok\":true}";
+    }
+    return "{\"error\":\"rescan\"}";
+  }
   if (name == "radio") {
     if (arg == "stop") {
       Radio_Stop();
@@ -1684,11 +1691,12 @@ String Gadget_Command(const String &name, const String &arg)
   title.replace("\"", "'");
   float ax, ay, az;
   Motion_Raw(ax, ay, az);
-  char json[860];
+  static const char *const CARD[] = { "unknown", "nocard", "empty", "ready" };
+  char json[900];
   snprintf(json, sizeof(json),
-           "{\"theme\":\"%s\",\"natural_scenes\":%s,\"radio\":\"%s\",\"station\":%d,\"station_name\":\"%s\",\"title\":\"%s\",\"volume\":%d,"
+           "{\"theme\":\"%s\",\"natural_scenes\":%s,\"radio\":\"%s\",\"station\":%d,\"station_name\":\"%s\",\"title\":\"%s\",\"card\":\"%s\",\"track_count\":%d,\"volume\":%d,"
            "\"alarm\":\"%02d:%02d\",\"alarm_on\":%s,\"alarm_once\":%s,\"alarm_repeat\":\"%s\",\"snooze\":\"%s\",\"ringing\":%s,\"timer\":\"%s\",\"timer_state\":%d,\"move\":\"%s\",\"move_state\":\"%s\",\"saving\":%s,\"accel\":[%.2f,%.2f,%.2f],%s}",
-           theme::def().key, theme::naturalScenes() ? "true" : "false", RS[(int)Radio_State()], Radio_Station(), settings::station(Radio_Station()).name.c_str(), title.c_str(), Radio_Volume(), alarm_h,
+           theme::def().key, theme::naturalScenes() ? "true" : "false", RS[(int)Radio_State()], Radio_Station(), settings::station(Radio_Station()).name.c_str(), title.c_str(), CARD[(int)Radio_Card()], Radio_TrackCount(), Radio_Volume(), alarm_h,
            alarm_m, alarm_on ? "true" : "false", alarm_repeat == Repeat::Once ? "true" : "false", REPEAT_KEY[(int)alarm_repeat], snoozed ? alarmTime().c_str() : "", ringing ? "true" : "false", mss((eggLeftMs() + 999) / 1000).c_str(), (int)phase, mss(Move_LeftS()).c_str(),
            !Move_Running() ? "off" : Move_Moving() ? "moving" : "sitting", saving ? "true" : "false", ax, ay, az, RadioFace_Status().c_str());
   return json;

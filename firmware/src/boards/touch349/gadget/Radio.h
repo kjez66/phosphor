@@ -7,6 +7,7 @@
 #include <Arduino.h>
 #include "../../../hw/i2c_bsp.h"
 #include "Settings.h"
+#include "SdCard.h"
 
 enum class RadioState { Off, Connecting, Playing, Failed };
 
@@ -22,6 +23,11 @@ RadioState Radio_State();
 bool Radio_On();               // playing or trying to
 int Radio_Station();           // the station playing or last played
 String Radio_Title();          // "ARTIST - SONG" from the stream, empty if none yet
+
+// The microSD card, read by the radio task (SdCard.h).
+CardStatus Radio_Card();       // the last scan's result; Unknown before the first and while one runs
+void Radio_CardRescan();       // mount and scan again
+int Radio_TrackCount();
 
 int Radio_Volume();            // 0..100
 void Radio_SetVolume(int pct);
