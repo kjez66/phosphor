@@ -2,9 +2,13 @@
 """On-device tests for music from the microSD card, over the board's HTTP API.
 
     python3 tools/test_card.py http://192.168.1.14 [test ...] [--manual] [--expect N]
+    python3 tools/test_card.py http://192.168.1.14 --soak HOURS
 
 With no test names every non-manual test runs, in order. --manual adds the tests that need a hand on the board
 (pulling the card, a power cycle). --expect N: the card holds exactly N playable tracks.
+
+--soak HOURS plays the card in a loop for that long and checks it every 30 s: it fails on a restart, a track that
+will not play, a track that does not end (its length + 30 s), or less than 30 000 bytes of free heap.
 
 A test whose files are not on the card prints SKIP: any card with a few MP3s runs most of them (an MP3 encoded
 with LAME or another encoder that writes a Xing/Info header lets the tests start near a track's end). The full fixture card (FAT32):
@@ -476,6 +480,67 @@ TESTS = [
 ]
 
 
+SOAK_EVERY_S = 30
+SOAK_MIN_HEAP = 30000
+
+
+def soak(d, hours):
+    """Plays the whole card for `hours`; returns 0 on a clean run."""
+    status = lambda: json.loads(d.request("GET", "/status")[1])
+    d.cmd("sd", "rescan")
+    s, ok = d.wait_for(lambda s: s.get("card") == "ready", 60)
+    if not ok:
+        print(f"FAIL soak: card {s.get('card')!r}")
+        return 1
+    d.cmd("sd", "0")
+    start = time.time()
+    end = start + hours * 3600
+    uptime = status()["uptime_s"]
+    min_heap, longest, misses, tracks = 1 << 30, 0, 0, set()
+    track, track_since = None, time.time()
+    try:
+        while time.time() < end:
+            time.sleep(SOAK_EVERY_S)
+            try:
+                st, s = status(), d.state()
+                misses = 0
+            except Exception as e:  # Wi-Fi drops for a moment: three in a row is a failure
+                misses += 1
+                if misses >= 3:
+                    raise AssertionError(f"no answer three times: {e}")
+                continue
+            now = time.time()
+            if st["uptime_s"] < uptime:
+                raise AssertionError(f"the board restarted (uptime {st['uptime_s']} s, was {uptime} s, "
+                                     f"reset {st.get('reset')!r})")
+            uptime = st["uptime_s"]
+            min_heap = min(min_heap, st["heap_free"])
+            if st["heap_free"] < SOAK_MIN_HEAP:
+                raise AssertionError(f"heap_free {st['heap_free']}")
+            if s.get("radio") != "playing" or s.get("source") != "card":
+                raise AssertionError(f"radio {s.get('radio')!r}, source {s.get('source')!r}, track {s.get('track')}")
+            longest = max(longest, s.get("duration_s", 0))
+            if s.get("track") != track:
+                track, track_since = s.get("track"), now
+                tracks.add(track)
+            elif now - track_since > max(longest, 60) + 30 + SOAK_EVERY_S:
+                raise AssertionError(f"track {track} has played for {now - track_since:.0f} s "
+                                     f"(longest {longest} s), position {s.get('position_s')}")
+            print(f"  {time.strftime('%H:%M:%S')} track {track:>3} {s.get('position_s', 0):>4}/"
+                  f"{s.get('duration_s', 0):<4} heap {st['heap_free']:>6} min {min_heap:>6} "
+                  f"rssi {st.get('rssi')}", flush=True)
+    except AssertionError as e:
+        print(f"FAIL soak after {(time.time() - start) / 60:.0f} min: {e}; min heap_free {min_heap}")
+        return 1
+    finally:
+        try:
+            d.cmd("sd", "stop")
+        except Exception:
+            pass
+    print(f"PASS soak {hours} h: {len(tracks)} tracks played, min heap_free {min_heap}")
+    return 0
+
+
 def main(argv):
     args = [a for a in argv[1:]]
     opts = {"manual": "--manual" in args, "expect": None}
@@ -484,6 +549,11 @@ def main(argv):
         opts["expect"] = int(args[i + 1])
         del args[i:i + 2]
     args = [a for a in args if a != "--manual"]
+    if "--soak" in args:
+        i = args.index("--soak")
+        hours = float(args[i + 1])
+        del args[i:i + 2]
+        return soak(Device(args[0]), hours)
     if not args:
         print(__doc__)
         return 2

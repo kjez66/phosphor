@@ -9,7 +9,8 @@
 #define SD_CMD_PIN 39
 #define SD_D0_PIN 40
 #define SD_D3_PIN 38       // card D3: high keeps the card in SD mode, not SPI
-#define SD_FREQ_KHZ 20000  // SDMMC default speed
+#define SD_FREQ_KHZ 20000  // SDMMC default speed. 40000 played a 1 h soak cleanly on one card (2026-12-12), but
+                           // music needs ~40 KB/s of the ~2 MB/s 20 MHz gives: not worth the margin on other cards
 #define SCAN_DEPTH 3       // folders below the root that are still scanned
 
 static bool mounted = false;
