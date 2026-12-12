@@ -7,17 +7,17 @@
 ![Phosphor on the Waveshare 3.49" bar: the snowy cabin, the fireplace, the ocean liner, the radio, 21, a storm and the fish tank](media/readme/board-3d.webp)
 
 Phosphor turns the **[Waveshare ESP32-S3-Touch-LCD-3.49](https://www.waveshare.com/esp32-s3-touch-lcd-3.49.htm)**,
-a 640×172 bar display, into a retro desk gadget: a clock, weather, internet radio, timers, pixel scenes to leave
-running, three games and a few small tools. Every page is drawn four times, as an old vacuum-fluorescent display
+a 640×172 bar display, into a retro desk gadget: a clock, weather, internet radio, music from a microSD card, timers,
+pixel scenes to leave running, three games and a few small tools. Every page is drawn four times, as an old vacuum-fluorescent display
 (VFD), C64-style, Amiga-style and 2600-style.
 
 ![The same clock and scenes in the VFD, C64, Amiga and 2600 looks](media/readme/hero.gif)
 
-**[Install from the browser →](https://melihkoray.github.io/phosphor/)** (Chrome or Edge, USB cable, no tools needed)
+You build it and flash it over USB yourself: see [Setup](#setup) and [Building it yourself](#building-it-yourself).
 
 > [!WARNING]
-> Installing replaces whatever runs on the board now, the Waveshare factory demo included. It is not backed up and
-> Phosphor cannot restore it. On a first install, tick **Erase device** in the installer for a clean start.
+> Flashing replaces whatever runs on the board now, the Waveshare factory demo included. It is not backed up and
+> Phosphor cannot restore it.
 
 > [!IMPORTANT]
 > **Built and tested on the V2 board** (a **V2** sticker on the case, **Rev1.1** printed on the board). The firmware
@@ -96,9 +96,17 @@ Four looks, a Play menu with three games, a Tools menu, settings on the board it
 update notice. The full list, with the fixes, is in the
 [v2.0.0 release notes](https://github.com/melihkoray/phosphor/releases/tag/v2.0.0).
 
-**Coming from v1.0.x:** install once more from the [installer page](https://melihkoray.github.io/phosphor/) over USB and
-leave **Erase device** unticked. The flash layout changed, so this one step cannot happen over Wi-Fi. Your Wi-Fi,
-city, stations and other settings are kept.
+**Coming from v1.0.x:** flash once more over USB (`./build.sh <port>`). The flash layout changed, so this one step
+cannot happen over Wi-Fi. Your Wi-Fi, city, stations and other settings are kept.
+
+## New on this fork
+
+- **Music from a microSD card:** a Music page next to the radio, in all four looks. See
+  [Music from the microSD card](#music-from-the-microsd-card).
+- **Wake to your own music:** **Alarm sound** plays the Music page's track instead of the radio, with the radio as a
+  fallback when the card is missing.
+- **Several alarms**, each on its own weekdays, **screen off at night**, **face down to silence**, a clock face in your
+  own font, and no battery badge on the clock while the board runs on USB power.
 
 ## What it does
 
@@ -106,7 +114,7 @@ The other pages, shown here in the VFD look:
 
 | | |
 |---|---|
-| ![Clock](media/clock.gif) | **Clock.** Big segment digits, date, battery, 12 or 24 hour. Alarms: up to 8, each on the weekdays you pick (say 06:30 Mon-Fri and 09:00 Sat-Sun) or once, set on the web settings page. The clock shows the next one: tap the bell to switch it on or off, the alarm hours (+1) or minutes (+5) to change it, its days to see the next alarm. It wakes you with the radio. |
+| ![Clock](media/clock.gif) | **Clock.** Big segment digits, date, battery, 12 or 24 hour. Alarms: up to 8, each on the weekdays you pick (say 06:30 Mon-Fri and 09:00 Sat-Sun) or once, set on the web settings page. The clock shows the next one: tap the bell to switch it on or off, the alarm hours (+1) or minutes (+5) to change it, its days to see the next alarm. It wakes you with the radio or the music card. |
 | ![Weather](media/weather.gif) | **Weather.** Now and the next three days for your city ([Open-Meteo](https://open-meteo.com), no key). The town sits top left; under the time, the air pressure (hPa, or inHg with °F) and an arrow for its last 3 hours: up, down, steady, or a double chevron for a fast change. Tap for the days after. |
 | ![Timer](media/timer.gif) | **Timer.** Add or remove 1, 5 or 10 minutes by touch, up to 99; it rings at the end. |
 | ![Study](media/study.gif) | **Focus timer.** Pomodoro rounds in a little study room. |
@@ -151,7 +159,7 @@ menu (in a game, from the pause or title screen).
 
 The last page. Look, clock style, clock face (in a build with your own font, see
 [A clock face in your own font](#a-clock-face-in-your-own-font)), temperature unit, language (English or Turkish), brightness, city, auto page turn,
-holiday lights, night dimming, screen off at night, face down, which pages show, help pages for every gesture, Wi-Fi (with a QR code that opens the
+holiday lights, night dimming, screen off at night, face down, alarm sound (radio or music card), which pages show, help pages for every gesture, Wi-Fi (with a QR code that opens the
 settings page on your phone) and About (version, and a note when a newer one is out).
 
 ## Setup
@@ -159,9 +167,10 @@ settings page on your phone) and About (version, and a note when a newer one is 
 You need the [Waveshare ESP32-S3-Touch-LCD-3.49](https://www.waveshare.com/esp32-s3-touch-lcd-3.49.htm) (tested on
 V2; V1 is untested: see the note at the top) and a USB-C data cable.
 
-1. Open the [installer page](https://melihkoray.github.io/phosphor/), connect the board with a USB-C data cable, press
-   **Install Phosphor** and pick **USB JTAG/serial debug unit** from the port list (`cu.usbmodem…` on a Mac, `COMx` on
-   Windows, `ttyACM0` on Linux). Not sure? Unplug the board and plug it back in: the entry that comes back is the board.
+1. Set up the tools in [Building it yourself](#building-it-yourself), connect the board with a USB-C data cable and
+   run `./build.sh <port>`, with the board's serial port (**USB JTAG/serial debug unit**: `/dev/cu.usbmodem…` on a
+   Mac, `COMx` on Windows, `/dev/ttyACM0` on Linux). Not sure which one? Unplug the board and plug it back in: the
+   port that comes back is the board.
 2. The board restarts and shows a Wi-Fi name like `Phosphor-Setup-1A2B` and a QR code. Join it from your phone (no
    password); a setup page opens. If it does not, or the browser shows normal websites, turn off mobile data and type
    `http://192.168.4.1` in the browser (if you see a menu, tap **Configure WiFi**). Tap your
@@ -173,7 +182,7 @@ V2; V1 is untested: see the note at the top) and a USB-C data cable.
    (some Android phones), use the board's IP address from **Settings > Wi-Fi**. There you set:
    - **City:** search by name; weather and the time zone follow it.
    - **Alarms:** up to eight, each with its time and days (or once). An alarm set on an earlier version comes back
-     as one that rings every day.
+     as one that rings every day. **Alarm sound** under them: the radio, or the music card (the Music page's track).
    - **Language:** English or Turkish screen texts.
    - **Clock:** 12 or 24 hour.
    - **Screen off at night:** the hours the screen stays dark, for example 23:00 to 07:00. A tap wakes it for 60
@@ -188,7 +197,7 @@ V2; V1 is untested: see the note at the top) and a USB-C data cable.
    - **Radio:** groups and stations. Search [Radio Browser](https://www.radio-browser.info) or paste a stream URL,
      test it on the device, reorder, delete, export the list to a file and import it again.
 
-Settings are stored on the board and survive restarts and updates (a reinstall with **Erase device** clears them).
+Settings are stored on the board and survive restarts and updates (erasing the whole flash clears them).
 
 **Touch:** swipe left for the next page, right for the previous one, up or down for the volume; taps work the page's
 own buttons. Hold on the clock to switch the shown alarm on or off, hold on a timer to reset it. **Settings > Help** on the
@@ -205,7 +214,7 @@ desk, leaning back 30°. The bottom edge sits in a groove and the back rests on 
 
 ## Troubleshooting
 
-- **No "USB JTAG/serial debug unit" in the port list:** try another cable (many only charge) or USB port. Still
+- **The board does not show up as a serial port:** try another cable (many only charge) or USB port. Still
   nothing: hold BOOT while plugging the cable in.
 - **The board does not join your Wi-Fi:** most often a mistyped password (phones capitalise the first letter); hold
   BOOT for 5 seconds and try again. The ESP32 also only works with 2.4 GHz: pick the non-5G network if there are two.
@@ -243,8 +252,6 @@ arduino-cli core install esp32:esp32@3.3.12 --additional-urls https://espressif.
 To update over Wi-Fi, copy `firmware/secrets.h.example` to `firmware/secrets.h`, set a long random `OTA_TOKEN`, flash
 once over USB, then `./build.sh desk.local`. Without a token, Wi-Fi updates are switched off.
 
-Every push to `main` is built by GitHub Actions and published to the installer page; tags (`v2.0.0`) become releases.
-
 ### A clock face in your own font
 
 The clock page can show the time in a TrueType or OpenType font of your choice, with smooth edges and a color
@@ -281,14 +288,14 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 | `GET /screen` | the current screen, raw RGB565 640×172 |
 | `POST /page` `name=clock\|radio\|music\|weather\|timer\|study\|hourglass\|aquarium\|snow\|fire\|sea\|wave\|lava\|tools\|play\|settings` | show a page |
 | `POST /cmd` `name=radio arg=next\|stop\|toggle\|<index>` | radio control (also `vol`, `alarm`, `timer`) |
-| `POST /cmd` `name=sd arg=play\|pause\|next\|prev\|stop\|<n>\|<n>@<seconds>\|shuffle\|unshuffle\|rescan` | music from the microSD card: track `n` (from 0, in play order), optionally from a second; `rescan` reads the card again. The state JSON shows `card` (`ready`, `empty`, `nocard`), `track_count`, `source` (`card` or `stream`), `track`, `track_title`, `track_artist`, `position_s`, `duration_s` and `shuffle` |
+| `POST /cmd` `name=sd arg=play\|pause\|next\|prev\|stop\|<n>\|<n>@<seconds>\|shuffle\|unshuffle\|rescan` | music from the microSD card: `play` the current track (after a restart, the one played last), track `n` (from 0, in play order), optionally from a second; `rescan` reads the card again. The state JSON shows `card` (`ready`, `empty`, `nocard`), `track_count`, `source` (`card` or `stream`), `track`, `track_title`, `track_artist`, `position_s`, `duration_s`, `shuffle` and `alarm_sound`. For tests: `root:<folder>` reads only that folder, `unroot` goes back to `/music` without reading, `yank` unmounts the card under the player as pulling it does |
 | `POST /cmd` `name=sdlist arg=<from>,<n>` | the card's tracks in play order, at most 50 at a time: `{"from":0,"tracks":[{"i":0,"path":"/music/..."}]}` |
 | `POST /cmd` `name=alarm arg=add 06:30 12345` | add an alarm (days: `1`=Monday .. `7`=Sunday, `once`, `daily`, `weekdays`, `weekend`); `[N ]on\|off\|HH:MM`, `[N ]days 67`, `N delete` change alarm N (from 0), `ring`, `stop` |
 | `POST /cmd` `name=theme arg=vfd\|c64\|amiga\|atari` | change the look |
 | `POST /cmd` `name=app arg=fener\|blackjack\|runner\|level\|coin\|breathe\|score\|lamp\|close` | open an app or game, or close it |
 | `POST /text` `text=... title=... ttl=60` | show a message |
 | `GET/POST /brightness` `pct=5..100`, `GET/POST /display` `on=0\|1` | read (`GET`) or set (`POST`) the backlight and the screen |
-| `GET/POST /api/settings` | the settings as `key=value` lines; an alarm is `alarm=1\|06:30\|12345` (on, time, days `1`=Monday .. `7`=Sunday or `once`), screen off at night `sleep=1\|23:00\|07:00` (on, from, to), face down silences `flip=1`, the clock in your own font `face=font` (`theme` for the look's own; a build with the font also lists a read-only `facename=`) |
+| `GET/POST /api/settings` | the settings as `key=value` lines; an alarm is `alarm=1\|06:30\|12345` (on, time, days `1`=Monday .. `7`=Sunday or `once`), screen off at night `sleep=1\|23:00\|07:00` (on, from, to), face down silences `flip=1`, what the alarms play `alarm_sound=radio\|card`, the clock in your own font `face=font` (`theme` for the look's own; a build with the font also lists a read-only `facename=`) |
 | `POST /update` | firmware update, needs the `X-Token` header (see above) |
 
 Up to v2.0.2 only settings writes needed `X-Phosphor`: scripts that call `/cmd`, `/page`, `/text` and so on must now
@@ -302,12 +309,12 @@ add it.
 - Firmware updates, renaming and Wi-Fi reset over the network need `OTA_TOKEN`; the published builds have none, so
   those are off.
 - There is no microphone code and no cloud account. The board talks to Open-Meteo (weather), NTP servers (time), the
-  radio streams you choose (weather is fetched over plain HTTP) and, once a day, the installer page
+  radio streams you choose (weather is fetched over plain HTTP) and, once a day, the upstream project page
   (`melihkoray.github.io`, HTTPS) to read the latest version number. Only when you tap the middle of the **City** row in
   **Settings** on the board, it asks [ip-api.com](https://ip-api.com) (plain HTTP) where your internet connection is, to suggest the
   nearest city; that service sees your public IP address. The settings page in your phone's browser also talks to
   Open-Meteo geocoding and Radio Browser.
-- The installer and the release files are built by GitHub Actions on GitHub's servers from this repository
+- The upstream release files are built by GitHub Actions on GitHub's servers from the upstream repository
   ([workflow](.github/workflows/build.yml)), not on anyone's computer. Since 22 Nov 2026 every build also gets a
   `SHA256SUMS.txt` and a signed [build provenance attestation](https://github.com/melihkoray/phosphor/attestations): to
   check that a `.bin` came from here, run `gh attestation verify phosphor.bin -R melihkoray/phosphor` (GitHub CLI).
@@ -319,7 +326,7 @@ GPL-3.0, see [LICENSE](LICENSE). Uses [ESP32-audioI2S](https://github.com/schrei
 vendored in `libraries/`), [QRCode](https://github.com/ricmoo/qrcode) (MIT, vendored in `libraries/`),
 [U8g2](https://github.com/olikraus/u8g2) (BSD-2-Clause), [WiFiManager](https://github.com/tzapu/WiFiManager) (MIT),
 [SensorLib](https://github.com/lewisxhe/SensorLib) (MIT), the Espressif AXS15231B display and touch drivers
-(Apache-2.0) and [ESP Web Tools](https://esphome.github.io/esp-web-tools/) for the installer.
+(Apache-2.0).
 
 The pictures behind the scenes in the C64-style, Amiga-style and 2600-style looks were generated with an AI image
 model (the prompts are in [`design/retro-proto/gen/`](design/retro-proto/gen)), then cut down to each machine's
