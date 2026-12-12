@@ -1558,7 +1558,7 @@ static void tapRadio(int x, int y)
     if (g >= settings::groupCount()) return;
     int cur = constrain(Radio_Station(), 0, n - 1);
     int pick = -1;
-    if (settings::station(cur).group == g && Radio_On()) {  // same genre again: next station in it
+    if (settings::station(cur).group == g && Radio_On() && Radio_Source() == RadioSource::Stream) {  // same genre again: next station
       for (int i = 1; i <= n && pick < 0; i++) {
         int k = (cur + i) % n;
         if (settings::station(k).group == g) pick = k;
@@ -1810,6 +1810,7 @@ String Gadget_Command(const String &name, const String &arg)
     else if (arg == "prev") Radio_CardStep(-1);
     else if (arg == "stop") Radio_Stop();
     else if (arg == "shuffle" || arg == "unshuffle") Radio_CardShuffle(arg == "shuffle");
+    else if (arg == "yank") Radio_CardYank();  // tests: the card read stops under the player
     else if (arg.length() && isDigit(arg[0])) {
       int at = arg.indexOf('@');
       Radio_PlayCard(arg.toInt(), at > 0 ? (uint32_t)arg.substring(at + 1).toInt() : 0);
