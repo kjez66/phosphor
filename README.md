@@ -158,7 +158,7 @@ menu (in a game, from the pause or title screen).
 ![The Settings page, Amiga-style](media/screens/settings-amiga.png)
 
 The last page. Look, clock style, clock face (in a build with your own font, see
-[A clock face in your own font](#a-clock-face-in-your-own-font)), temperature unit, language (English or Turkish), brightness, city, auto page turn,
+[A clock face in your own font](#a-clock-face-in-your-own-font)), temperature unit, language (English or Turkish), brightness, radio motion, city, auto page turn,
 holiday lights, night dimming, screen off at night, face down, alarm sound (radio or music card), which pages show, help pages for every gesture, Wi-Fi (with a QR code that opens the
 settings page on your phone) and About (version, and a note when a newer one is out).
 
@@ -230,6 +230,8 @@ desk, leaning back 30°. The bottom edge sits in a groove and the back rests on 
 - **The music page says NO CARD:** the card must be FAT32 (cards over 32 GB come as exFAT: reformat them as FAT32).
   Push it in until it clicks, then hold the title on the music page to read it again. **NO MP3 ON THE CARD:** put
   `.mp3`, `.aac`, `.m4a` or `.wav` files in a `music` folder (FLAC and OGG do not play).
+- **Sound stutters on the radio or music page:** raise **Settings > Radio motion** on the board. It sets the
+  time between redraws of those pages, 50 ms (the default) to 250 ms; about 150 ms helps most streams.
 - **The screen goes dark at night by itself:** that is **Screen off at night**; a tap wakes it for a minute. Change the
   hours or switch it off on the settings page or in **Settings > Screen off**.
 - **An alarm did not ring:** check on the settings page that it is on and that today is one of its days. A one-off
