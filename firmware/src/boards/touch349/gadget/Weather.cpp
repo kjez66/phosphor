@@ -158,13 +158,18 @@ static bool fetch()
 
 static void weatherTask(void *)
 {
-  // The first fetch clears the DNS cache, which completes a pending SNTP lookup on this task's thread; lwIP then
-  // asserts (udp_new_ip_type, "Required to lock TCPIP core functionality"). Let SNTP settle first.
-  for (uint32_t t0 = millis(); sntp_get_sync_status() != SNTP_SYNC_STATUS_COMPLETED && millis() - t0 < SNTP_WAIT_MS;) delay(500);
+  bool first = true;
   for (;;) {
     if (WiFi.status() != WL_CONNECTED) {
       delay(5000);
       continue;
+    }
+    // The first fetch clears the DNS cache, which completes a pending SNTP lookup on this task's thread; lwIP then
+    // asserts (udp_new_ip_type, "Required to lock TCPIP core functionality"). Let SNTP settle first. Timed from when
+    // Wi-Fi is up, not from boot, so a slow join can't use up the wait before SNTP has even started.
+    if (first) {
+      for (uint32_t t0 = millis(); sntp_get_sync_status() != SNTP_SYNC_STATUS_COMPLETED && millis() - t0 < SNTP_WAIT_MS;) delay(500);
+      first = false;
     }
     uint32_t ver = settings::version();
     uint32_t wait = fetch() ? REFRESH_MS : RETRY_MS, t0 = millis();
