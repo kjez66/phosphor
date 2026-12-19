@@ -136,7 +136,7 @@ menu (in a game, from the pause or title screen).
 ![The Settings page, Amiga-style](media/screens/settings-amiga.png)
 
 The last page. Look, clock style, clock face (in a build with your own font, see
-[A clock face in your own font](#a-clock-face-in-your-own-font)), temperature unit, language (English or Turkish), brightness, city, auto page turn,
+[A clock face in your own font](#a-clock-face-in-your-own-font)), temperature unit, language (English or Turkish), brightness, radio motion, city, auto page turn,
 holiday lights, night dimming, screen off at night, face down, which pages show, help pages for every gesture, Wi-Fi (with a QR code that opens the
 settings page on your phone) and About (version, and a note when a newer one is out).
 
@@ -204,6 +204,8 @@ desk, leaning back 30°. The bottom edge sits in a groove and the back rests on 
 - **`desk.local` does not open:** be on the same Wi-Fi as the board. Some Android phones cannot open `.local`: use a
   computer, or the board's IP address.
 - **A station does not play:** use Test on the settings page. MP3 and AAC streams are tested.
+- **A station stutters while the radio page is showing:** raise **Settings > Radio motion** on the board. It sets the
+  time between redraws of the radio page, 50 ms (the default) to 250 ms; about 150 ms helps most streams.
 - **The screen goes dark at night by itself:** that is **Screen off at night**; a tap wakes it for a minute. Change the
   hours or switch it off on the settings page or in **Settings > Screen off**.
 - **An alarm did not ring:** check on the settings page that it is on and that today is one of its days. A one-off
