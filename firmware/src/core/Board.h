@@ -18,6 +18,10 @@ struct Sensors {
   bool charging = false;   // on USB power / charging (inferred on boards without a charge pin)
 };
 
+// How the next page comes in (Board::pageTransition): slid in from the right (the next page) or the left, rolled
+// down from the top, faded over the old one, or at once.
+enum class PageFx : uint8_t { None, SlideNext, SlidePrev, Roll, Fade };
+
 class Board {
  public:
   virtual ~Board() = default;
@@ -39,18 +43,15 @@ class Board {
   virtual void render(const DateTime &now) = 0;
   // Copies what the panel shows now into out (frameFormat(), frameBytes() long), for GET /screen on local pages.
   virtual bool snapshot(uint8_t *out) { return false; }
-  // Light-on-dark theme for every page. Boards that cannot invert ignore it (KEY double tap is then off).
-  virtual bool canInvert() const { return false; }
-  virtual void setInverted(bool on) {}
   virtual void showSetup(const char *ap_name) = 0;
   virtual void showNotice(const char *title, const char *line) = 0;
 
-  // Audio output, optional: 16-bit stereo frames at the rate given to audioStart(). The core runs the playback
-  // loop (src/core/Audio.cpp); boards only move samples. There is no microphone support.
+  // Speaker, optional: the board owns its audio (on the 3.49 the radio code does), the core only asks for a tone and
+  // reads or sets the level. volume() is -1 without a speaker. There is no microphone support.
   virtual bool hasSpeaker() const { return false; }
-  virtual bool audioStart(int sample_rate) { return false; }
-  virtual void audioWrite(const int16_t *stereo, size_t frames) {}     // blocks at playback speed
-  virtual void setVolume(int pct) {}
+  virtual void beep(int hz, int ms) {}
+  virtual int volume() const { return -1; }
+  virtual void setVolume(int pct) {}  // 0-100, not saved
 
   // Backlight, optional (backlit panels only). brightness() is -1 without a control.
   virtual void setBrightness(int pct, bool show_level = true) {}  // show_level: the level overlay
@@ -63,10 +64,13 @@ class Board {
   // Screen off/on without cutting power (backlight dark, nothing drawn). displayOn() is -1 without a control.
   virtual void setDisplayOn(bool on) {}
   virtual int displayOn() const { return -1; }
+  // The page changes: the next picture comes in with this transition. Call before the new page is drawn, while the
+  // old one is still on screen.
+  virtual void pageTransition(PageFx fx) {}
 
   // A board that runs its own pages with touch navigation (the 3.49 bar as a desk gadget): home is the clock, the
-  // board turns touches into page changes itself (keyDown() stays false), tick() runs every loop, and animated pages
-  // ask for a redraw every frameIntervalMs().
+  // board turns touches and button presses into page changes itself (pollInput()), tick() runs every loop, and animated
+  // pages ask for a redraw every frameIntervalMs().
   virtual bool ownsPages() const { return false; }
   virtual void tick(const DateTime &now) {}
   virtual uint32_t frameIntervalMs() const { return 0; }
@@ -82,7 +86,8 @@ class Board {
   virtual DateTime now() = 0;
   virtual void setTime(const DateTime &t) = 0;
   virtual Sensors readSensors() = 0;
-  virtual bool keyDown() = 0;
+  // Reads touch and buttons and acts on them; called every loop.
+  virtual void pollInput() = 0;
 };
 
 // The board this firmware is built for (defined in firmware.ino).

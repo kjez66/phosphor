@@ -1,0 +1,9 @@
+{
+  "name": "phosphor-fontface",
+  "private": true,
+  "description": "Makes the font clock face from a TrueType font: node make_face.mjs font.ttf --name NAME",
+  "type": "module",
+  "dependencies": {
+    "opentype.js": "^1.3.4"
+  }
+}

@@ -15,8 +15,10 @@ void SettingsUi_Hold();         // long press: on the Wi-Fi view, "change Wi-Fi"
 bool SettingsUi_Busy();         // something changes on its own (a lookup, a note): redraw often
 void SettingsUi_Tick();         // main loop: saves a city picked from the list once the stepping stops
 
-// Auto page: minutes between the ambient pages, 0 = off.
-int SettingsUi_CycleMin();
+int SettingsUi_CycleSec();  // auto page: seconds between pages, 0 = off
+
+// Radio page: milliseconds between redraws, 50 (default) to 250. Slower redraws help some streams that stutter.
+int SettingsUi_RadioMs();
 
 // Holiday lights on the snow page: by the date (Dec 1 - Jan 6), always or never.
 bool SettingsUi_Holidays();

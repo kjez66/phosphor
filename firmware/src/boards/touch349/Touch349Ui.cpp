@@ -131,7 +131,7 @@ static void drawInfoPage(const DateTime &now)
 {
   char text[80];
 
-  drawHeader("Sistem");
+  drawHeader(L("System", "Sistem"));
   u8g2->setFont(u8g2_font_6x13_te);
 
   int y = 62;
@@ -164,7 +164,7 @@ static void drawInfoPage(const DateTime &now)
   row("PSRAM", text);
   snprintf(text, sizeof(text), settings::tr() ? "%u KB boş" : "%u KB free", (unsigned)(ESP.getFreeHeap() / 1024));
   row("Heap", text);
-  snprintf(text, sizeof(text), "%.2f V (%%%d)", state.batt_v, state.batt_pct);
+  snprintf(text, sizeof(text), settings::tr() ? "%.2f V (%%%d)" : "%.2f V (%d%%)", state.batt_v, state.batt_pct);
   row(L("Battery", "Pil"), text);
   snprintf(text, sizeof(text), settings::tr() ? "%lu dk" : "%lu min", (unsigned long)(millis() / 60000));
   row(L("Uptime", "Açık süre"), text);
@@ -294,7 +294,7 @@ void Touch349Board::drawLevelOverlay(const uint16_t *under)
   const int meter_w = LEVEL_COUNT * seg_w + (LEVEL_COUNT - 1) * gap;
   u8g2 = page_.u8g2();
   u8g2->setFont(u8g2_font_helvB24_te);
-  const int value_w = u8g2->getUTF8Width("%100");  // a fixed slot, so the meter never shifts between levels
+  const int value_w = u8g2->getUTF8Width(L("100%", "%100"));  // a fixed slot, so the meter never shifts between levels
   const int left = (W - (meter_w + value_gap + value_w)) / 2;
   const int top = 84;
   int lit = 0;
@@ -317,11 +317,15 @@ void Touch349Board::drawLevelOverlay(const uint16_t *under)
 
   u8g2->clearBuffer();
   u8g2->setFont(u8g2_font_helvB10_te);
-  u8g2->drawUTF8(left, top - 14, "PARLAKLIK");
+  u8g2->drawUTF8(left, top - 14, L("BRIGHTNESS", "PARLAKLIK"));
   page_.paint(scratch_, DIM);
 
   char value[8];
-  snprintf(value, sizeof(value), "%%%d", brightness_pct_);
+  if (settings::tr()) {
+    snprintf(value, sizeof(value), "%%%d", brightness_pct_);  // Turkish puts the sign first: %78
+  } else {
+    snprintf(value, sizeof(value), "%d%%", brightness_pct_);
+  }
   u8g2->clearBuffer();
   u8g2->setFont(u8g2_font_helvB24_te);
   u8g2->drawUTF8(left + meter_w + value_gap, top + seg_h - 1, value);  // baseline on the segments' bottom edge
