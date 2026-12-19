@@ -96,9 +96,12 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
 
   <section>
     <h2 id="t-alarms">Alarms</h2>
-    <p class="hint" id="t-alarms-hint" style="margin:0 0 12px">Each alarm rings on the days you pick, with the radio. With no day picked it rings once, then switches itself off. Up to 8.</p>
+    <p class="hint" id="t-alarms-hint" style="margin:0 0 12px">Each alarm rings on the days you pick, with the radio or the music card (Alarm sound, below). With no day picked it rings once, then switches itself off. Up to 8.</p>
     <div id="alarms"></div>
     <button id="add-alarm">+ Alarm</button>
+    <div class="row" style="margin-top:12px"><div class="shrink"><label id="t-alsound">Alarm sound</label>
+      <div class="seg" id="alsound"><button data-v="radio" id="t-alsound-radio">Radio</button><button data-v="card" id="t-alsound-card">Music card</button></div></div></div>
+    <p class="hint" id="t-alsound-hint">Music card: the track on the Music page. Without a card the alarm plays the radio.</p>
   </section>
 
   <section>
@@ -189,7 +192,9 @@ let S = { city: '', lat: 0, lon: 0, lang: 'en', h24: '1', unit: 'c', night: '0',
 const TR = {
   't-face': 'Saat yüzü', 't-face-theme': 'Tema',
   't-title': 'Ayarlar', 't-sub': 'Kaydet’e basınca cihazda hemen geçerli olur.', 't-loc': 'Konum', 't-now': 'Hava ve saat:',
-  't-alarms': 'Alarmlar', 't-alarms-hint': 'Her alarm seçtiğin günlerde radyoyla çalar. Gün seçilmezse bir kez çalar, sonra kendini kapatır. En çok 8.',
+  't-alarms': 'Alarmlar', 't-alarms-hint': 'Her alarm seçtiğin günlerde radyoyla ya da müzik kartıyla (aşağıda Alarm sesi) çalar. Gün seçilmezse bir kez çalar, sonra kendini kapatır. En çok 8.',
+  't-alsound': 'Alarm sesi', 't-alsound-radio': 'Radyo', 't-alsound-card': 'Müzik kartı',
+  't-alsound-hint': 'Müzik kartı: Müzik sayfasındaki şarkı. Kart yoksa alarm radyoyu çalar.',
   't-disp': 'Ekran', 't-sleep': 'Gece ekran kapalı', 't-flip': 'Ters çevirince', 't-flip-what': 'Sessiz ve karanlık',
   't-flip-hint': 'Yüzü aşağı: cihazı camı üstüne yatırınca çalan alarm ve radyo durur, ekran kararır. Ekran için geri çevir.',
   't-sleep-hint': 'Ekran bu saatler arasında kararır. Dokununca 60 saniye açılır; çalan alarm ekranı açar.', 't-lang': 'Dil', 't-clock': 'Saat', 't-unit': 'Sıcaklık', 't-night': 'Gece kısma (ekran %15)', 't-auto': 'Otomatik sayfa', 't-fx': 'Geçiş efekti', 't-auto-hint': 'Cihazın kendiliğinden geçtiği sayfalar. Radyo sadece çalarken katılır. Açmak ve sıklığını seçmek için cihazda: Ayarlar > Oto sayfa.', 't-pages': 'Sayfalar', 't-pages-hint': 'Cihazda kaydırarak gezdiğin sayfalar. İstemediklerinin işaretini kaldır; saat ve bu ayar sayfası hep kalır.', 't-pomo': 'Odak sayacı (dakika)', 't-focus': 'Odak',
@@ -263,7 +268,7 @@ function renderAlarms() {
 }
 function serialize() {
   const from = $('#sleep-from').value || '23:00', to = $('#sleep-to').value || '07:00';
-  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nsleep=${$('#sleep-on').checked ? 1 : 0}|${from}|${to}\nflip=${$('#flip').checked ? 1 : 0}\nhide=${S.hide || ''}\nauto=${S.auto || ''}\nfx=${S.fx || 'roll'}\nface=${S.face || 'theme'}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\n`;
+  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nsleep=${$('#sleep-on').checked ? 1 : 0}|${from}|${to}\nflip=${$('#flip').checked ? 1 : 0}\nalarm_sound=${S.alarm_sound || 'radio'}\nhide=${S.hide || ''}\nauto=${S.auto || ''}\nfx=${S.fx || 'roll'}\nface=${S.face || 'theme'}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\n`;
   S.groups.forEach(g => t += `group=${g.key}|${g.name}\n`);
   S.stations.forEach(s => t += `station=${s.g}|${s.name}|${s.url}\n`);
   if (!S.alarms.length) t += 'alarm=\n';
@@ -295,6 +300,7 @@ function render() {
   seg('lang', S.lang, v => { S.lang = v; render(); dirty(); });
   seg('h24', String(S.h24), v => { S.h24 = v; render(); dirty(); });
   seg('unit', S.unit || 'c', v => { S.unit = v; render(); dirty(); });
+  seg('alsound', S.alarm_sound || 'radio', v => { S.alarm_sound = v; render(); dirty(); });
   seg('night', String(S.night || '0'), v => { S.night = v; render(); dirty(); });
   seg('fx', S.fx || 'roll', v => { S.fx = v; render(); dirty(); });
   // only a build with a font face lists it (the facename line of the settings)
@@ -333,7 +339,7 @@ function render() {
   $('#add-group').disabled = S.groups.length >= 7;
   fillGroupSelect();
 }
-const PAGES = [['clock', 'Clock', 'Saat', 1], ['radio', 'Radio', 'Radyo'], ['weather', 'Weather', 'Hava durumu'], ['timer', 'Timer', 'Sayaç'],
+const PAGES = [['clock', 'Clock', 'Saat', 1], ['radio', 'Radio', 'Radyo'], ['music', 'Music', 'Müzik'], ['weather', 'Weather', 'Hava durumu'], ['timer', 'Timer', 'Sayaç'],
   ['study', 'Focus', 'Odak'], ['hourglass', 'Hourglass', 'Kum saati'], ['aquarium', 'Fish tank', 'Akvaryum'], ['snow', 'Snow', 'Kar'],
   ['fire', 'Fireplace', 'Şömine'], ['sea', 'Lighthouse', 'Fener'], ['wave', 'Ship', 'Gemi'], ['lava', 'Lava lamp', 'Lav lambası'],
   ['tools', 'Tools', 'Araçlar'], ['play', 'Play', 'Oyun'], ['settings', 'Settings', 'Ayarlar', 1]];

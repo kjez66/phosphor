@@ -14,6 +14,8 @@
 //   focus=25  short=5  long=15   pomodoro minutes
 //   sleep=1|23:00|07:00     screen off (1|0) from | to; a touch wakes it for a minute
 //   flip=1                  face down: alarm and radio stop, screen off
+//   alarm_sound=radio       the alarm plays radio (the last station) | card (the music page's track; the radio
+//                           when the card is missing or has no tracks)
 //   hide=radio,snow        pages left out of the swipe ring (clock and settings cannot be hidden)
 //   auto=clock,radio,weather  pages the auto page setting turns through (radio only while it plays)
 //   fx=roll                 how auto page changes pages: roll | fade | slide | off (a swipe always slides)
@@ -71,6 +73,7 @@ bool sleepWindow(int &from_min, int &to_min);
 bool inWindow(int minute, int from_min, int to_min);  // from inclusive, to exclusive
 // Laid face down: the ringing alarm and the radio stop and the screen goes dark until it is turned up again.
 bool flipSilence();
+bool alarmCard();  // alarms play the music card instead of the radio (alarm_sound=card)
 String city();
 // Pages hidden from the ring, by page key ("radio", "snow", ...), as the comma list of the file.
 bool pageHidden(const char *key);
