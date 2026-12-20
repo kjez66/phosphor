@@ -10,6 +10,9 @@ With no test names every non-manual test runs, in order. --manual adds the tests
 --soak HOURS plays the card in a loop for that long and checks it every 30 s: it fails on a restart, a track that
 will not play, a track that does not end (its length + 30 s), or less than 30 000 bytes of free heap.
 
+The tests that need a broken or missing folder, or the card unmounted under the player, use sd commands that only a
+build with -DPHOSPHOR_TEST_COMMANDS has (add it to DEFINES in build.sh); without them they print SKIP.
+
 A test whose files are not on the card prints SKIP: any card with a few MP3s runs most of them (an MP3 encoded
 with LAME or another encoder that writes a Xing/Info header lets the tests start near a track's end). The full fixture card (FAT32):
     /music/01 short.mp3        CBR, ~20 s, ID3v2.3 title "Short One", artist "Tester"
@@ -56,6 +59,13 @@ class Device:
             return json.loads(text)
         except ValueError:
             return {"reply": text.strip()}
+
+    def test_cmd(self, arg):
+        """The sd commands only a build with -DPHOSPHOR_TEST_COMMANDS has (root:<folder>, unroot, yank)."""
+        r = self.cmd("sd", arg)
+        if "error" in r:
+            raise Skip(f"sd {arg} needs a build with -DPHOSPHOR_TEST_COMMANDS")
+        return r
 
     def state(self):
         return self.cmd("state")
@@ -275,7 +285,7 @@ def app_resumes_card(d, opts):
 
 
 def all_bad_files(d, opts):
-    d.cmd("sd", "root:/bad")
+    d.test_cmd("root:/bad")
     s, _ = d.wait_for(lambda s: s.get("card") in ("ready", "empty", "nocard"), 30)
     try:
         if s.get("card") != "ready":
@@ -434,7 +444,7 @@ def alarm_default_radio(d, opts):
 def alarm_card_fallback(d, opts):
     try:
         settings_post(d, "alarm_sound=card\n")
-        d.cmd("sd", "root:/no-such-folder")
+        d.test_cmd("root:/no-such-folder")
         d.wait_for(lambda s: s.get("card") in ("empty", "nocard"), 30)
         d.cmd("alarm", "ring")
         s, ok = d.wait_for(lambda s: s.get("radio") in ("connecting", "playing") and s.get("source") == "stream", 15)
@@ -451,7 +461,7 @@ def card_read_stops(d, opts):
     play_card(d, "0")
     sound_moves(d, "before the card went away")
     try:
-        d.cmd("sd", "yank")
+        d.test_cmd("yank")
         s, ok = d.wait_for(lambda s: s.get("radio") != "playing", 60, every=2)
         check(ok, f"still 'playing' 60 s after the card went away, position {s.get('position_s')}")
         check(s.get("card") == "nocard" and s.get("radio") == "off",
@@ -503,9 +513,9 @@ def alarm_tries_new_card(d, opts):
     need_tracks(d, 1)
     try:
         settings_post(d, "alarm_sound=card\n")
-        d.cmd("sd", "root:/no-such-folder")
+        d.test_cmd("root:/no-such-folder")
         d.wait_for(lambda s: s.get("card") == "empty", 30)
-        d.cmd("sd", "unroot")
+        d.test_cmd("unroot")
         d.cmd("alarm", "ring")
         s, ok = d.wait_for(lambda s: s.get("radio") == "playing" and s.get("source") == "card", 30)
         check(ok, f"alarm: radio {s.get('radio')!r}, source {s.get('source')!r}, card {s.get('card')!r}")
@@ -523,7 +533,7 @@ def alarm_falls_back_while_ringing(d, opts):
         d.cmd("alarm", "ring")
         s, ok = d.wait_for(lambda s: s.get("radio") == "playing" and s.get("source") == "card", 20)
         check(ok, f"alarm: radio {s.get('radio')!r}, source {s.get('source')!r}")
-        d.cmd("sd", "yank")
+        d.test_cmd("yank")
         s, ok = d.wait_for(lambda s: s.get("source") == "stream" and s.get("radio") in ("connecting", "playing"),
                            60, every=2)
         check(ok, f"after the card stopped: radio {s.get('radio')!r}, source {s.get('source')!r}, ringing "

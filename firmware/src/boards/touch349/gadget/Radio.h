@@ -36,7 +36,9 @@ int Radio_TrackCount();
 void Radio_PlayCard(int track, uint32_t start_s = 0);
 // Changes with every play or stop: who stopped the radio can tell whether anything has started it since.
 uint32_t Radio_Gen();
+#ifdef PHOSPHOR_TEST_COMMANDS
 void Radio_CardYank();  // tests only: unmounts the card under the playing track, as pulling it does
+#endif
 void Radio_CardPrefer(const char *path);  // the track to be current after the next load (the one played last)
 void Radio_CardStep(int dir);  // +1 next, -1 back (the same track from its start when more than 3 s in); wraps
 void Radio_CardPause();        // playing <-> paused; stopped or failed: play the current track

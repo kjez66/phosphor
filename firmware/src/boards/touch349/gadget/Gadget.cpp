@@ -1798,14 +1798,26 @@ String Gadget_Command(const String &name, const String &arg)
     return json + "]}";
   }
   if (name == "sd") {
-    // the music card: play | pause | next | prev | stop | <n> | <n>@<seconds> | shuffle | unshuffle | rescan |
-    // root:<folder> (tests: list only that folder; "rescan" goes back to /music)
-    if (arg == "unroot") {  // tests: back to /music without reading the card, as a card put in after boot
+    // the music card: play | pause | next | prev | stop | <n> | <n>@<seconds> | shuffle | unshuffle | rescan
+#ifdef PHOSPHOR_TEST_COMMANDS
+    // tools/test_card.py: root:<folder> lists only that folder ("rescan" goes back to /music), unroot goes back
+    // without reading the card (as a card put in after boot), yank unmounts the card under the player
+    if (arg == "unroot") {
       SdCard_SetRoot(nullptr);
       return "{\"ok\":true}";
     }
-    if (arg == "rescan" || arg.startsWith("root:")) {
-      SdCard_SetRoot(arg.startsWith("root:") ? arg.substring(5).c_str() : nullptr);
+    if (arg.startsWith("root:")) {
+      SdCard_SetRoot(arg.substring(5).c_str());
+      Radio_CardRescan();
+      return "{\"ok\":true}";
+    }
+    if (arg == "yank") {
+      Radio_CardYank();
+      return "{\"ok\":true}";
+    }
+    if (arg == "rescan") SdCard_SetRoot(nullptr);
+#endif
+    if (arg == "rescan") {
       Radio_CardRescan();
       return "{\"ok\":true}";
     }
@@ -1815,7 +1827,6 @@ String Gadget_Command(const String &name, const String &arg)
     else if (arg == "prev") Radio_CardStep(-1);
     else if (arg == "stop") Radio_Stop();
     else if (arg == "shuffle" || arg == "unshuffle") Radio_CardShuffle(arg == "shuffle");
-    else if (arg == "yank") Radio_CardYank();  // tests: the card read stops under the player
     else if (arg.length() && isDigit(arg[0])) {
       int at = arg.indexOf('@');
       Radio_PlayCard(arg.toInt(), at > 0 ? (uint32_t)arg.substring(at + 1).toInt() : 0);

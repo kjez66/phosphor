@@ -14,4 +14,6 @@ CardStatus SdCard_Load(void (*pump)());
 void SdCard_Unmount();
 bool SdCard_Exists(const char *path);
 const char *SdCard_Root();             // the folder the last load scanned, "/music" or "/"
+#ifdef PHOSPHOR_TEST_COMMANDS
 void SdCard_SetRoot(const char *dir);  // tests: scan this folder instead; nullptr = the default
+#endif

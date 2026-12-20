@@ -34,7 +34,12 @@ static volatile bool ready = false;
 // Commands from the UI thread to the radio task, in order. A stream URL rides beside the queue in want_url, under
 // cmd_mux, so the task never copies a URL that a second Radio_Play is rewriting (the latest URL wins).
 // stream_cmds counts the play/stop commands not yet taken, so Radio_State() answers at once after a call.
-enum class CmdKind : uint8_t { Stop, Play, CardRescan, CardPlay, CardStep, CardPause, CardShuffle, CardYank };
+enum class CmdKind : uint8_t {
+  Stop, Play, CardRescan, CardPlay, CardStep, CardPause, CardShuffle,
+#ifdef PHOSPHOR_TEST_COMMANDS
+  CardYank,
+#endif
+};
 struct RadioCmd {
   CmdKind kind;
   int16_t arg;       // Play: station index (-1 = a test URL); CardPlay: track; CardStep: +1 / -1; CardShuffle: on
@@ -673,9 +678,11 @@ static void radioTask(void *)
           }
           shuffled = c.arg != 0;
           break;
+#ifdef PHOSPHOR_TEST_COMMANDS
         case CmdKind::CardYank:  // tests: the card goes away under the player, as when it is pulled
           SD_MMC.end();
           break;
+#endif
       }
     }
     bool streaming = rstate == RadioState::Connecting || rstate == RadioState::Playing;
@@ -850,7 +857,9 @@ void Radio_CardPause()
   }
 }
 
+#ifdef PHOSPHOR_TEST_COMMANDS
 void Radio_CardYank() { post({ CmdKind::CardYank, 0, 0 }, false); }
+#endif
 
 void Radio_CardPrefer(const char *path)
 {

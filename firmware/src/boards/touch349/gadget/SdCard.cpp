@@ -14,7 +14,9 @@
 #define SCAN_DEPTH 3       // folders below the root that are still scanned
 
 static bool mounted = false;
-static char root_override[64] = "";
+#ifdef PHOSPHOR_TEST_COMMANDS
+static char root_override[64] = "";  // SdCard_SetRoot
+#endif
 static const char *root = "/music";
 
 static void scanDir(const char *path, int depth, void (*pump)(), int &entries)
@@ -54,7 +56,10 @@ CardStatus SdCard_Load(void (*pump)())
     return CardStatus::NoCard;
   }
   mounted = true;
-  root = root_override[0] ? root_override : SD_MMC.exists("/music") ? "/music" : "/";
+  root = SD_MMC.exists("/music") ? "/music" : "/";
+#ifdef PHOSPHOR_TEST_COMMANDS
+  if (root_override[0]) root = root_override;
+#endif
   uint32_t t0 = millis();
   int entries = 0;
   scanDir(root, 0, pump, entries);
@@ -76,10 +81,12 @@ bool SdCard_Exists(const char *path) { return mounted && SD_MMC.exists(path); }
 
 const char *SdCard_Root() { return root; }
 
+#ifdef PHOSPHOR_TEST_COMMANDS
 void SdCard_SetRoot(const char *dir)
 {
   if (dir) strlcpy(root_override, dir, sizeof(root_override));
   else root_override[0] = 0;
 }
+#endif
 
 #endif
