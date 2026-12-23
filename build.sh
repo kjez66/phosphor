@@ -2,7 +2,7 @@
 # Build (and optionally flash) the Phosphor firmware for the Waveshare ESP32-S3-Touch-LCD-3.49.
 #
 #   ./build.sh                     compile only; outputs in build/
-#   ./build.sh /dev/cu.usbmodemXXX upload over USB (serial port path)
+#   ./build.sh /dev/cu.usbmodemXXX upload over USB (serial port path; COM3 and the like on Windows)
 #   ./build.sh phosphor-1a2b.local upload over Wi-Fi (OTA); needs OTA_TOKEN in firmware/secrets.h
 #
 # The firmware reports the version in /status, the log and the installer: env PHOSPHOR_VERSION (CI sets the tag name),
@@ -62,7 +62,7 @@ echo "       $BUILD/assets.bin (asset pack, write at $ASSETS_OFFSET)"
 
 [[ -z "$TARGET" ]] && exit 0
 
-if [[ "$TARGET" == /dev/* ]]; then
+if [[ "$TARGET" == /dev/* || "$TARGET" =~ ^[Cc][Oo][Mm][0-9]+$ ]]; then
   arduino-cli upload --fqbn "$FQBN" --port "$TARGET" --input-dir "$BUILD" "$SKETCH"
   ESPTOOL="$(command -v esptool || command -v esptool.py || true)"
   [[ -z "$ESPTOOL" ]] && { echo "esptool not found: the asset pack was not written (pip install esptool)"; exit 1; }
