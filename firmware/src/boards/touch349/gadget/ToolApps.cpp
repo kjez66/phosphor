@@ -696,17 +696,23 @@ static const LampColor LAMP[] = {
 };
 static constexpr int LAMP_COUNT = sizeof(LAMP) / sizeof(LAMP[0]), LAMP_RAINBOW = LAMP_COUNT - 1;
 static int lamp_idx = 0, lamp_prev_bright = -1;
+static bool lamp_was_dim = false, lamp_changed = false;  // dimmed when opened; brightness changed while open
 static uint32_t lamp_name_until = 0;
 
 static void lampEnter()
 {
   lamp_prev_bright = board().brightness();
+  lamp_was_dim = board().dimLevel() >= 0;
+  lamp_changed = false;
   lamp_name_until = millis() + 1500;
 }
 
 static void lampExit()
 {
-  if (lamp_prev_bright >= 0) board().setBrightness(lamp_prev_bright, false);
+  if (lamp_changed && lamp_prev_bright >= 0) {
+    board().setBrightness(lamp_prev_bright, false);
+    if (lamp_was_dim) Gadget_RestoreDim();  // setBrightness ends the night or low-battery dimming
+  }
   lamp_prev_bright = -1;
 }
 
@@ -728,9 +734,11 @@ static bool lampGesture(Gesture g, int, int)
       return true;
     case Gesture::SwipeUp:
       if (b >= 0) board().setBrightness(min(100, (b / 10 + 1) * 10), true);
+      lamp_changed = true;
       return true;
     case Gesture::SwipeDown:
       if (b >= 0) board().setBrightness(max(5, (b + 9) / 10 * 10 - 10), true);
+      lamp_changed = true;
       return true;
     default: return true;
   }

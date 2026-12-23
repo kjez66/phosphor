@@ -13,5 +13,6 @@ enum class CardStatus : uint8_t { Unknown, NoCard, Empty, Ready };
 CardStatus SdCard_Load(void (*pump)());
 void SdCard_Unmount();
 bool SdCard_Exists(const char *path);
+bool SdCard_Present();                 // the mounted card still answers (reads a sector, not the file system's cache)
 const char *SdCard_Root();             // the folder the last load scanned, "/music" or "/"
 void SdCard_SetRoot(const char *dir);  // tests: scan this folder instead; nullptr = the default

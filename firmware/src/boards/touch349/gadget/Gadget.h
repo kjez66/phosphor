@@ -33,6 +33,8 @@ bool Gadget_PageCanAuto(int i);              // not the menus or the settings pa
 bool Gadget_PageAuto(int i);                 // in the auto page list
 void Gadget_PageSetAuto(int i, bool on);     // saved in the settings file ("auto=")
 bool Gadget_PageIsRadio(int i);
+// Dims again as night mode or the low-battery answer asks for now (a manual brightness change had ended it).
+void Gadget_RestoreDim();
 // A back button was pressed; true if the gadget used it (stopping a ringing alarm), then the board ignores it.
 bool Gadget_ButtonPressed();
 // HTTP /cmd: radio (station index | next | stop | toggle), vol (0..100), alarm (see alarmCommand), timer (start |

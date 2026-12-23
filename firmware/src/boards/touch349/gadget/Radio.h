@@ -16,12 +16,12 @@ enum class RadioSource : uint8_t { Stream, Card };
 void Radio_Begin(I2cMasterBus *bus, void (*amp)(bool on));
 bool Radio_Ready();
 
-void Radio_Play(int station);  // index into settings::station()
+void Radio_Play(int station);  // index into settings::station(); past the end = the last one
 void Radio_PlayUrl(const char *url);  // try a stream URL (settings page "test"), the station index stays
 void Radio_Stop();
 void Radio_Toggle();
 RadioState Radio_State();
-bool Radio_On();               // the user wants sound: playing or trying to (not paused)
+bool Radio_On();               // the user wants sound: playing or trying to (not paused, not given up as failed)
 int Radio_Station();           // the station playing or last played
 String Radio_Title();          // "ARTIST - SONG" from the stream, empty if none yet
 

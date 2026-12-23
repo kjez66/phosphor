@@ -100,13 +100,15 @@ static uint32_t ring_start_ms = 0, ring_beep_ms = 0;
 static bool radio_by_alarm = false;
 static bool alarm_on_card = false;  // the ringing alarm plays the music card (alarm_sound=card)
 static int ring_alarm = -1;                 // the alarm that is ringing, -1 for POST /cmd alarm ring
-static uint32_t alarm_checked = UINT32_MAX;  // the minute the alarms were last checked for (checkAlarms)
+static int32_t alarm_checked = INT32_MIN;   // the minute the alarms were last checked for (checkAlarms), INT32_MIN = not yet
 static int picked_alarm = 0;                // the alarm the clock taps change while picked_ms is recent
 static uint32_t picked_ms = 0;
 #define ALARM_PICK_MS 20000
 static DateTime tick_now = { 2000, 1, 1, 0, 0, 0 };  // the time of the last Gadget_Tick, for touch handlers
 #define ALARM_MAX_MS (30 * 60 * 1000UL)
 #define ALARM_RADIO_GRACE_MS 12000
+#define ALARM_MIN_VOLUME 20   // an alarm rings at least this loud, whatever the radio was turned down to
+#define ALARM_CATCHUP_MIN 10  // an alarm missed by up to this long (Wi-Fi setup at boot, a clock set forward) still rings
 
 // Volume overlay
 static uint32_t volume_shown_ms = 0;
@@ -332,11 +334,9 @@ static AlarmView alarmView(const DateTime &now)
 
 static void stopAlarm()
 {
+  if (radio_by_alarm) Radio_Stop();
+  if (ringing) Radio_SetVolume(prefs.getUChar("volume", 30));  // startAlarm may have raised it
   ringing = false;
-  if (radio_by_alarm) {
-    Radio_Stop();
-    Radio_SetVolume(prefs.getUChar("volume", 30));
-  }
   radio_by_alarm = false;
   ring_alarm = -1;
   state.dirty = true;
@@ -351,6 +351,7 @@ static void startAlarm()
   state.mode = Mode::Clock;
   state.mode_until_ms = 0;
   state.dirty = true;
+  if (Radio_Volume() < ALARM_MIN_VOLUME) Radio_SetVolume(ALARM_MIN_VOLUME);  // the beeps follow it too; not saved
   if (!Radio_On()) {
     radio_by_alarm = true;
     // a card missing when last read is tried again (it may have been put in since); the ringing tick falls back to
@@ -428,17 +429,32 @@ static void alarmCommand(String arg)
   settings::setAlarm(i, a);
 }
 
-// Once per minute of the clock: rings for the alarms set to it (on today's weekday, or once). A "once" alarm switches
-// itself off as it rings. Two alarms at the same minute ring once.
+// Minutes of the clock since 1 January 1970 (a Thursday), local time.
+static int32_t minuteSerial(const DateTime &t)
+{
+  int y = t.month < 3 ? t.year - 1 : t.year, m = (t.month + 9) % 12;  // years from March: the leap day comes last
+  int32_t days = 365 * y + y / 4 - y / 100 + y / 400 + (m * 306 + 5) / 10 + t.day - 1 - 719468;
+  return days * 1440 + t.hour * 60 + t.minute;
+}
+
+// Once per minute of the clock: rings for the alarms due since the last check (on that day's weekday, or once). That is
+// normally this minute alone; it is more after the Wi-Fi setup held up the start (the first check looks back to the
+// minute the board started) or when the clock was set a little forward. After a longer gap or a step back only this
+// minute counts. A "once" alarm switches itself off as it rings. Two alarms due together ring once.
 static void checkAlarms(const DateTime &now)
 {
-  uint32_t key = ((uint32_t)now.year * 400 + now.month * 32 + now.day) * 1440 + now.hour * 60 + now.minute;
-  if (key == alarm_checked) return;
-  alarm_checked = key;
-  int today = 1 << alarmDay(now);
+  int32_t minute = minuteSerial(now);
+  if (minute == alarm_checked) return;
+  int32_t from = alarm_checked;  // checked up to and including this minute
+  if (from == INT32_MIN) from = (int32_t)(((int64_t)minute * 60 + now.second - millis() / 1000) / 60) - 1;
+  if (from >= minute || minute - from > ALARM_CATCHUP_MIN) from = minute - 1;
+  alarm_checked = minute;
   for (int i = 0; i < settings::alarmCount(); i++) {
     Alarm a = settings::alarm(i);
-    if (!a.on || a.hour != now.hour || a.minute != now.minute || (a.days && !(a.days & today))) continue;
+    int32_t due = minute - minute % 1440 + a.hour * 60 + a.minute;
+    if (due > minute) due -= 1440;  // later today: its last time was yesterday
+    int day = 1 << ((due / 1440 + 3) % 7);  // bit 0 = Monday
+    if (!a.on || due <= from || (a.days && !(a.days & day))) continue;
     if (!a.days) {
       a.on = false;
       if (!settings::setAlarm(i, a)) Serial.println("alarm: could not write the settings file");
@@ -1339,11 +1355,8 @@ void Gadget_Begin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool))
   egg_set_s = constrain(prefs.getUShort("egg", 600), 0, 99 * 60);
   Radio_Begin(bus, amp);
   Radio_SetVolume(prefs.getUChar("volume", 30));
-  int st = prefs.getUChar("st2", 6);
-  if (st < settings::stationCount()) {
-    Radio_Play(st);  // selects it; stop right away, the radio starts silent
-    Radio_Stop();
-  }
+  Radio_Play(prefs.getUChar("st2", 6));  // selects it; stop right away, the radio starts silent
+  Radio_Stop();
   Radio_CardPrefer(prefs.getString("sdpath", "").c_str());  // the music page starts at the track played last
   if (prefs.getBool("sdshuf", false)) Radio_CardShuffle(true);
   hints_seen = prefs.getUInt("hints2", 0);
@@ -1518,6 +1531,8 @@ static void applyDim()
   board().setDim(lowbatt_dim ? LOW_BATT_DIM_PCT : night_in ? settings::NIGHT_DIM_PCT : -1);
 }
 
+void Gadget_RestoreDim() { applyDim(); }
+
 static void dimTick(const DateTime &now)
 {
   static int last_sec = -1;
@@ -1543,7 +1558,9 @@ static void dimTick(const DateTime &now)
       if (board().dimLevel() >= 0) applyDim();
     }
   } else if (lowbatt_armed && state.batt_pct >= 0 && state.batt_pct < LOW_BATT_PCT && state.batt_v >= 3.2f &&
-             millis() > 30000 && !ringing && !bannerOn() && board().displayOn() != 0) {
+             millis() > 30000 && !ringing && !bannerOn() && board().displayOn() != 0 &&
+             // only where the banner is drawn: elsewhere a tap would answer a question nobody saw
+             Gadget_Draws(state.mode) && !(state.mode == Mode::App && Apps_FullScreen())) {
     lowbatt_armed = false;  // one question per battery session
     banner_prompt = true;
     showBanner("LOW BATTERY: DIM SCREEN? TAP = YES", "PİL AZ: EKRAN KISILSIN MI? DOKUN = EVET", LOW_BATT_PROMPT_MS);
@@ -1747,7 +1764,8 @@ static void tapRadio(int x, int y)
     if (g >= settings::groupCount()) return;
     int cur = constrain(Radio_Station(), 0, n - 1);
     int pick = -1;
-    if (settings::station(cur).group == g && Radio_On() && Radio_Source() == RadioSource::Stream) {  // same genre again: next station
+    bool tuned = Radio_On() || Radio_State() == RadioState::Failed;  // a station that failed is left for the next one too
+    if (settings::station(cur).group == g && tuned && Radio_Source() == RadioSource::Stream) {  // same genre again: next station
       for (int i = 1; i <= n && pick < 0; i++) {
         int k = (cur + i) % n;
         if (settings::station(k).group == g) pick = k;
@@ -1816,16 +1834,16 @@ void Gadget_Gesture(Gesture g, int x, int y)
 {
   noteActivity();
   last_touch_ms = millis();
+  if (ringing) {  // before the low-battery question, which is not shown while an alarm rings
+    stopAlarm();
+    return;
+  }
   if (banner_prompt && bannerOn() && g == Gesture::Tap) {  // yes to "dim the screen?"
     banner_prompt = false;
     banner_until_ms = 0;
     lowbatt_dim = true;
     applyDim();
     state.dirty = true;
-    return;
-  }
-  if (ringing) {
-    stopAlarm();
     return;
   }
   if (phase == Phase::Done) {  // any touch silences the egg timer

@@ -493,19 +493,22 @@ static void cardAdvance(bool failed)
 {
   int n = Playlist_Count();
   card_fails = failed ? card_fails + 1 : 0;
-  if (!n || card_fails >= min(CARD_MAX_FAILS, n)) {
-    audio->stopSong();
-    rstate = RadioState::Failed;
-    return;
-  }
-  int next = (track + 1) % n;
-  if (!SdCard_Exists(Playlist_Path(next))) {  // no card-detect line: a pulled card shows up here
+  int next = n ? (track + 1) % n : 0;
+  // No card-detect line: a pulled card shows up here. Looked at before giving up, or a card with one track would stay
+  // "ready" on a dead mount.
+  if (n && ((failed && !SdCard_Present()) || !SdCard_Exists(Playlist_Path(next)))) {
     audio->stopSong();
     SdCard_Unmount();
     rstate = RadioState::Off;
     wantOff();
     track_count = 0;
     card_status = CardStatus::NoCard;
+    return;
+  }
+  if (!n || card_fails >= min(CARD_MAX_FAILS, n)) {
+    audio->stopSong();
+    rstate = RadioState::Failed;
+    wantOff();
     return;
   }
   cardConnect(next, 0);
@@ -615,8 +618,10 @@ static void radioTask(void *)
           break;
         case CmdKind::CardPlay: {
           portENTER_CRITICAL(&cmd_mux);
-          stream_cmds--;
           bool on = want_on;
+          // An earlier failure must not show for a moment as this command's: a ringing alarm would leave the card for it.
+          if (on && rstate == RadioState::Failed) rstate = RadioState::Connecting;
+          stream_cmds--;
           portEXIT_CRITICAL(&cmd_mux);
           if (!on) break;  // a later Stop wins, as for streams
           if (rstate != RadioState::Off) stopAudio();  // a stream, or a paused track
@@ -728,6 +733,7 @@ static void radioTask(void *)
         } else {
           audio->stopSong();
           rstate = RadioState::Failed;
+          wantOff();  // given up: the next tap or alarm starts it again
         }
       }
     }
@@ -808,9 +814,11 @@ bool Radio_Ready() { return ready; }
 
 void Radio_Play(int idx)
 {
-  if (idx < 0 || idx >= settings::stationCount()) {
+  int n = settings::stationCount();
+  if (idx < 0 || n < 1) {
     return;
   }
+  if (idx >= n) idx = n - 1;  // the list got shorter: the last station, as the radio page shows
   const char *url = settings::station(idx).url.c_str();
   portENTER_CRITICAL(&cmd_mux);
   strlcpy(want_url, url, sizeof(want_url));
@@ -936,7 +944,7 @@ void Radio_Toggle()
 
 RadioState Radio_State() { return stream_cmds > 0 ? (want_on ? RadioState::Connecting : RadioState::Off) : (RadioState)rstate; }
 bool Radio_On() { return want_on; }
-int Radio_Station() { return station; }
+int Radio_Station() { return constrain((int)station, 0, max(settings::stationCount() - 1, 0)); }
 
 CardStatus Radio_Card() { return card_status; }
 int Radio_TrackCount() { return track_count; }

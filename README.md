@@ -183,6 +183,7 @@ V2; V1 is untested: see the note at the top) and a USB-C data cable.
    - **City:** search by name; weather and the time zone follow it.
    - **Alarms:** up to eight, each with its time and days (or once). An alarm set on an earlier version comes back
      as one that rings every day. **Alarm sound** under them: the radio, or the music card (the Music page's track).
+     An alarm rings at volume 20 or louder, even with the radio turned down further.
    - **Language:** English or Turkish screen texts.
    - **Clock:** 12 or 24 hour.
    - **Screen off at night:** the hours the screen stays dark, for example 23:00 to 07:00. A tap wakes it for 60
