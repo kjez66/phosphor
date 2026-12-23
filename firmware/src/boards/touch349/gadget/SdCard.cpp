@@ -79,6 +79,13 @@ void SdCard_Unmount()
 
 bool SdCard_Exists(const char *path) { return mounted && SD_MMC.exists(path); }
 
+bool SdCard_Present()
+{
+  if (!mounted || SD_MMC.cardType() == CARD_NONE) return false;  // readRAW needs a mounted drive
+  alignas(4) uint8_t sector[512];
+  return SD_MMC.readRAW(sector, 0);
+}
+
 const char *SdCard_Root() { return root; }
 
 #ifdef PHOSPHOR_TEST_COMMANDS

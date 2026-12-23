@@ -493,19 +493,22 @@ static void cardAdvance(bool failed)
 {
   int n = Playlist_Count();
   card_fails = failed ? card_fails + 1 : 0;
-  if (!n || card_fails >= min(CARD_MAX_FAILS, n)) {
-    audio->stopSong();
-    rstate = RadioState::Failed;
-    return;
-  }
-  int next = (track + 1) % n;
-  if (!SdCard_Exists(Playlist_Path(next))) {  // no card-detect line: a pulled card shows up here
+  int next = n ? (track + 1) % n : 0;
+  // No card-detect line: a pulled card shows up here. Looked at before giving up, or a card with one track would stay
+  // "ready" on a dead mount.
+  if (n && ((failed && !SdCard_Present()) || !SdCard_Exists(Playlist_Path(next)))) {
     audio->stopSong();
     SdCard_Unmount();
     rstate = RadioState::Off;
     wantOff();
     track_count = 0;
     card_status = CardStatus::NoCard;
+    return;
+  }
+  if (!n || card_fails >= min(CARD_MAX_FAILS, n)) {
+    audio->stopSong();
+    rstate = RadioState::Failed;
+    wantOff();  // given up: the next alarm starts the sound again
     return;
   }
   cardConnect(next, 0);
@@ -615,8 +618,10 @@ static void radioTask(void *)
           break;
         case CmdKind::CardPlay: {
           portENTER_CRITICAL(&cmd_mux);
-          stream_cmds--;
           bool on = want_on;
+          // An earlier failure must not show for a moment as this command's: a ringing alarm would leave the card for it.
+          if (on && rstate == RadioState::Failed) rstate = RadioState::Connecting;
+          stream_cmds--;
           portEXIT_CRITICAL(&cmd_mux);
           if (!on) break;  // a later Stop wins, as for streams
           if (rstate != RadioState::Off) stopAudio();  // a stream, or a paused track
