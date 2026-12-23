@@ -63,6 +63,7 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
 .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
 .bar { position: fixed; left: 0; right: 0; bottom: 0; background: color-mix(in srgb, var(--bg) 92%, transparent); border-top: 1px solid var(--line); backdrop-filter: blur(6px); }
 .bar-in { max-width: 640px; margin: 0 auto; padding: 12px 16px; display: flex; gap: 12px; align-items: center; }
+button:disabled { opacity: .5; cursor: default; }
 #status { flex: 1; color: var(--dim); font-size: 13px; }
 #status.ok { color: var(--lit); } #status.err { color: var(--hot); }
 .tools { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
@@ -177,13 +178,13 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
     </div>
 
     <div class="tools">
-      <button id="export">Export list</button>
-      <button id="import">Import list</button>
+      <button id="export" disabled>Export list</button>
+      <button id="import" disabled>Import list</button>
       <input id="import-file" type="file" accept=".txt,text/plain" hidden>
     </div>
   </section>
 </main>
-<div class="bar"><div class="bar-in"><span id="status"></span><button class="primary" id="save">Save</button></div></div>
+<div class="bar"><div class="bar-in"><span id="status"></span><button class="primary" id="save" disabled>Save</button></div></div>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -207,12 +208,12 @@ document.querySelectorAll('[id^="t-"]').forEach(e => EN[e.id] = e.textContent);
 const W = {
   en: { search: 'Search', city: 'Search a city', st: 'Station name, genre or country', save: 'Save', saved: 'Saved. The device is updated.',
         add: 'Add', test: '▶ Test', group: '+ Group', del: 'Delete', none: 'No stations yet', found0: 'Nothing found', testing: 'Playing on the device…',
-        exp: 'Export list', imp: 'Import list', modeS: 'Search', modeU: 'Stream URL', loading: 'Searching…', unsaved: 'Not saved yet', try: 'test first',
+        exp: 'Export list', imp: 'Import list', modeS: 'Search', modeU: 'Stream URL', loading: 'Searching…', unsaved: 'Not saved yet', noload: 'Could not read the settings. Trying again…', try: 'test first',
         alarm: '+ Alarm', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], once: 'Once', daily: 'Every day',
         weekdays: 'Mon–Fri', weekend: 'Sat–Sun' },
   tr: { search: 'Ara', city: 'Şehir ara', st: 'İstasyon adı, tür ya da ülke', save: 'Kaydet', saved: 'Kaydedildi. Cihaz güncellendi.',
         add: 'Ekle', test: '▶ Dene', group: '+ Grup', del: 'Sil', none: 'Henüz istasyon yok', found0: 'Bulunamadı', testing: 'Cihazda çalıyor…',
-        exp: 'Listeyi dışa aktar', imp: 'Listeyi içe aktar', modeS: 'Ara', modeU: 'Yayın adresi', loading: 'Aranıyor…', unsaved: 'Henüz kaydedilmedi', try: 'önce dene',
+        exp: 'Listeyi dışa aktar', imp: 'Listeyi içe aktar', modeS: 'Ara', modeU: 'Yayın adresi', loading: 'Aranıyor…', unsaved: 'Henüz kaydedilmedi', noload: 'Ayarlar okunamadı. Yeniden deneniyor…', try: 'önce dene',
         alarm: '+ Alarm', days: ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'], once: 'Bir kez', daily: 'Her gün',
         weekdays: 'Hafta içi', weekend: 'Hafta sonu' }
 };
@@ -266,11 +267,13 @@ function renderAlarms() {
   $('#add-alarm').textContent = w('alarm');
   $('#add-alarm').disabled = S.alarms.length >= 8;
 }
+// A name as the settings lines can hold it: | separates their fields (the device writes / for it as well).
+const field = s => String(s || '').replace(/\|/g, '/').replace(/[\r\n]+/g, ' ').trim();
 function serialize() {
   const from = $('#sleep-from').value || '23:00', to = $('#sleep-to').value || '07:00';
   let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nsleep=${$('#sleep-on').checked ? 1 : 0}|${from}|${to}\nflip=${$('#flip').checked ? 1 : 0}\nalarm_sound=${S.alarm_sound || 'radio'}\nhide=${S.hide || ''}\nauto=${S.auto || ''}\nfx=${S.fx || 'roll'}\nface=${S.face || 'theme'}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\n`;
-  S.groups.forEach(g => t += `group=${g.key}|${g.name}\n`);
-  S.stations.forEach(s => t += `station=${s.g}|${s.name}|${s.url}\n`);
+  S.groups.forEach(g => t += `group=${field(g.key)}|${field(g.name)}\n`);
+  S.stations.forEach(s => t += `station=${s.g}|${field(s.name)}|${s.url}\n`);
   if (!S.alarms.length) t += 'alarm=\n';
   S.alarms.forEach(a => t += `alarm=${a.on ? 1 : 0}|${a.time}|${a.days || 'once'}\n`);
   return t;
@@ -394,7 +397,7 @@ function moveStation(i, d) {
   render(); dirty();
 }
 function addStation(name, url) {
-  name = (name || 'Station').trim().slice(0, 16);
+  name = field(name).slice(0, 16) || 'Station';
   S.stations.push({ g: +$('#st-group').value || 0, name, url: url.trim() });
   render(); dirty();
 }
@@ -484,15 +487,28 @@ $('#save').onclick = async () => {
   } catch (e) { status(e.message, 'err'); }
 };
 
-fetch('/api/settings').then(r => r.text()).then(t => {
-  const s = parse(t);
+// Save stays off until the settings are here: saving the blank form would wipe them.
+async function load() {
+  let s;
+  try {
+    const r = await fetch('/api/settings');
+    if (!r.ok) throw new Error(r.status);
+    s = parse(await r.text());
+    if (!s.groups.length) throw new Error('incomplete');
+  } catch (e) {
+    status(w('noload'), 'err');
+    setTimeout(load, 3000);
+    return;
+  }
   Object.assign(S, s);
   $('#focus').value = S.focus; $('#short').value = S.short; $('#long').value = S.long;
   const sl = String(S.sleep).split('|');
   $('#sleep-on').checked = sl[0] === '1'; $('#sleep-from').value = sl[1] || '23:00'; $('#sleep-to').value = sl[2] || '07:00';
   $('#flip').checked = S.flip !== '0';
   render(); status('');
-});
+  ['save', 'export', 'import'].forEach(id => $('#' + id).disabled = false);
+}
+load();
 </script>
 </body>
 </html>
