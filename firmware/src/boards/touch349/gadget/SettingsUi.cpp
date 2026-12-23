@@ -153,9 +153,11 @@ static uint32_t wifi_confirm_until = 0;  // "hold again to forget Wi-Fi" is wait
 static uint32_t city_save_at = 0;  // when to save it (stepping stopped), 0 = nothing pending
 
 enum class Look : uint8_t { Idle, Running, Found, Failed };
-static volatile Look look = Look::Idle;
+static Look look = Look::Idle;  // what the page shows; only the loop task changes it
 static uint32_t look_done_ms = 0;
-static bool look_saved = false;
+// The lookup task writes look_city, look_lat and look_lon while this is Running, then Found or Failed; SettingsUi_Tick
+// takes the result and sets it back to Idle. One task at a time, so nothing else touches them meanwhile.
+static volatile Look look_task = Look::Idle;
 static String look_city;
 static float look_lat = 0, look_lon = 0;
 static constexpr uint32_t NOTE_MS = 4000;  // "found" / "not found" stays this long
@@ -262,10 +264,7 @@ static void lookupTask(void *)
     }
     http.end();
   }
-  look_saved = false;
-  look_done_ms = millis();
-  look = ok ? Look::Found : Look::Failed;
-  state.dirty = true;
+  look_task = ok ? Look::Found : Look::Failed;
   vTaskDelete(nullptr);
 }
 
@@ -280,7 +279,9 @@ static void startLookup()
   city_save_at = 0;
   city_idx = -1;
   look = Look::Running;
-  if (xTaskCreatePinnedToCore(lookupTask, "iplookup", 6144, nullptr, 1, nullptr, 0) != pdPASS) look = Look::Failed;
+  if (look_task != Look::Idle) return;  // one given up earlier is still running: its answer will do
+  look_task = Look::Running;
+  if (xTaskCreatePinnedToCore(lookupTask, "iplookup", 6144, nullptr, 1, nullptr, 0) != pdPASS) look_task = Look::Failed;
 }
 
 static int nearestCity()
@@ -311,9 +312,15 @@ void SettingsUi_Tick()
     apply(cityLine(c.name, c.lat, c.lon));
     city_idx = -1;
   }
-  if (look == Look::Found && !look_saved) {
-    look_saved = true;
-    apply(cityLine(look_city.c_str(), look_lat, look_lon));
+  Look done = look_task;
+  if (done == Look::Found || done == Look::Failed) {
+    if (look == Look::Running) {  // else a city was picked by hand meanwhile: that one stays
+      look = done;
+      look_done_ms = millis();
+      if (done == Look::Found) apply(cityLine(look_city.c_str(), look_lat, look_lon));
+      state.dirty = true;
+    }
+    look_task = Look::Idle;
   }
 }
 
