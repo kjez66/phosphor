@@ -3,6 +3,8 @@
 // Every request that changes something needs the header X-Phosphor: 1 (the admin ones X-Token instead). A web page on
 // another site cannot send a custom header without a CORS preflight, which this server never approves, so it cannot
 // drive the board through the visitor's browser; the pages the board serves itself are same-origin and send it.
+// So that a site cannot become "same-origin" by pointing its own domain at the board (DNS rebinding), every request must
+// also name the board by its IP address or a local name (see localHost).
 //
 //   GET  /         control page (send text from any browser)
 //   GET  /status   JSON status
@@ -213,10 +215,35 @@ static void restartSoon(const char *reply)
   ESP.restart();
 }
 
+// The Host of a request is one only this network can give the board: an IP address, a name without dots, or a name under
+// a suffix that is never a public domain. No Host at all is a tool, not a browser.
+static bool localHost(String host)
+{
+  host.trim();
+  host.toLowerCase();
+  if (!host.length()) return true;
+  if (host[0] == '[') return true;  // an IPv6 address
+  int port = host.indexOf(':');
+  if (port >= 0) host.remove(port);
+  if (host.endsWith(".")) host.remove(host.length() - 1);
+  IPAddress ip;
+  if (host.indexOf('.') < 0 || ip.fromString(host)) return true;
+  static const char *const SUFFIXES[] = { ".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain" };
+  for (const char *s : SUFFIXES) {
+    if (host.endsWith(s)) return true;
+  }
+  return false;
+}
+
 static void setupRoutes()
 {
-  static const char *header_keys[] = { "X-Token", "X-Phosphor" };
-  server.collectHeaders(header_keys, 2);
+  static const char *header_keys[] = { "X-Token", "X-Phosphor", "Host" };
+  server.collectHeaders(header_keys, 3);
+  server.addMiddleware([](WebServer &s, Middleware::Callback next) {
+    if (localHost(s.header("Host"))) return next();
+    s.send(403, "text/plain", "open the board by its IP address or its .local name\n");
+    return true;
+  });
 
   server.on("/", HTTP_GET, []() {
     server.send_P(200, "text/html; charset=utf-8", CONTROL_PAGE);

@@ -307,7 +307,8 @@ add it.
 
 - The device is meant for a home network. Pages, radio, brightness, messages and settings can be changed by anyone on
   the same Wi-Fi, without a password. Every change needs a custom header (`X-Phosphor`), so other websites open in your
-  browser cannot make them. Do not expose the device to the internet.
+  browser cannot make them. The board answers only under its IP address or a local name (`desk`, `desk.local`,
+  `desk.lan`, ...), not under a public domain name. Do not expose the device to the internet.
 - Firmware updates, renaming and Wi-Fi reset over the network need `OTA_TOKEN`; the published builds have none, so
   those are off.
 - There is no microphone code and no cloud account. The board talks to Open-Meteo (weather), NTP servers (time), the
